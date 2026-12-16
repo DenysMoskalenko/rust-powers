@@ -61,7 +61,7 @@ claude plugin install rust-powers@rust-powers
 ```
 
 **Local development.** From the repository root, register the checkout as a marketplace.
-Claude Code loads this marketplace’s relative plugin source in place. Use `/reload-plugins`
+Claude Code loads the plugin from the checkout, without a copy. Use `/reload-plugins`
 or start a new session to pick up edits.
 
 ```bash
@@ -69,9 +69,13 @@ claude plugin marketplace add ./
 claude plugin install rust-powers@rust-powers
 ```
 
-For GitHub installs, run `claude plugin update rust-powers@rust-powers` to get a new release,
-then reload the plugin or start a new session. To receive updates automatically, enable
-auto-update for this marketplace in `/plugin`. Third-party marketplaces default to manual updates.
+**Updating a GitHub install.** Claude Code does not update third-party marketplaces on its own
+unless you turn on auto-update for this one in `/plugin`. By hand:
+
+```bash
+claude plugin marketplace update rust-powers
+claude plugin update rust-powers@rust-powers
+```
 
 After installation, the skills listed above are available to Claude Code via the `Skill`
 tool.

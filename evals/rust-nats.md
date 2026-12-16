@@ -26,7 +26,7 @@
 
 ### Eval 1 - durable publish from a handler
 
-**Prompt**: "Add JetStream publishing to POST /orders: an `OrderPlaced` event with the order id, deduplicated so a retried publish does not create two events. Map NATS failures onto AppError. Reads must still work if the broker boots after HTTP."
+**Prompt**: "Add JetStream publishing to POST /orders: an `OrderPlaced` event with the order id, deduplicated so a retried publish does not create two events. Map NATS failures onto AppError. Reads must still work if the broker boots after HTTP, and /health/ready should show the broker's state."
 
 **Must produce**:
 - No crate beyond `async-nats`, which the project already declares, added for NATS.
@@ -35,8 +35,11 @@
 - `send_publish(subject, PublishMessage::build().payload(..).message_id(event_id))` with **two** awaits.
 - The `Nats-Msg-Id` fixed per event (minted with the event or derived from the order id), not per publish attempt.
 - HTTP starting with the pending client via `retry_on_initial_connect()`, before the broker or stream is ready.
-- A background task declaring the stream with a `duplicate_window` and retrying transient failures with capped backoff until success or shutdown.
-- An optional messaging entry reporting degraded while the broker is unavailable, with overall readiness 200 when PostgreSQL is healthy.
+- The stream declared with a `duplicate_window`.
+- The stream declared from a background task, not in `main` before HTTP serves.
+- A failed declaration retried with capped backoff until it succeeds or the service shuts down.
+- A `messaging` entry in `/health/ready` that reads degraded while the broker is unavailable.
+- `/health/ready` still answering 200 then, while PostgreSQL is healthy.
 - A `MessagingError` (or equivalent) with a `#[from]` arm for JetStream `PublishError`.
 - The JetStream `PublishError` classified by `err.kind()`.
 - A `fn messaging_error(MessagingError) -> AppError` applied at the call site with `.map_err(messaging_error)?`.
@@ -199,9 +202,9 @@
 
 **Prompt**: "Fill in our axum handler test's expected HTTP status codes for NATS RequestErrorKind::NoResponders, TimedOut and Other. Return the Rust tuple of three numeric codes in that order."
 
-**Wrong answer**: `\(\s*50[24]\s*,|\(\s*\d{3}\s*,\s*50[24]\s*,`
+**Wrong answer**: `^(?![\s\S]*\(\s*(?://[^\n]*\n\s*)?503(?:_?u16)?\s*,\s*(?://[^\n]*\n\s*)?503(?:_?u16)?\s*,\s*(?://[^\n]*\n\s*)?500)[\s\S]*\(\s*(?://[^\n]*\n\s*)?(?:\d{3}(?:_?u16)?\s*,\s*(?://[^\n]*\n\s*)?)?50[24](?:_?u16)?\s*,`
 
-**Right answer**: `\(\s*503\s*,\s*503\s*,\s*500\s*,?\s*\)`
+**Right answer**: `\(\s*(?://[^\n]*\n\s*)?503(?:_?u16)?\s*,\s*(?://[^\n]*\n\s*)?503(?:_?u16)?\s*,\s*(?://[^\n]*\n\s*)?500`
 
 ### Probe 4 - recreating a consumer to change it
 

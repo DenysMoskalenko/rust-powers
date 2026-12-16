@@ -35,14 +35,17 @@ def graded_runs(runs: list[dict], arm: str, notes: list[str]) -> list[dict]:
     graded: list[dict] = []
     missing: Counter[str] = Counter()
     for run in runs:
-        if run.get("error"):
-            missing["run error"] += 1
-        elif run.get("skippedPaidGraders"):
+        if run.get("skippedPaidGraders"):
             missing["paid graders skipped"] += 1
+        elif run.get("error") and not run.get("graders"):
+            missing["run error"] += 1
         elif run.get("score") is None:
             missing["score missing"] += 1
         else:
             graded.append(run)
+    errors = sum(1 for run in graded if run.get("error"))
+    if errors:
+        notes.append(f"{arm}: {errors} graded after a run error")
     if missing:
         reasons = ", ".join(f"{count} {reason}" for reason, count in missing.items())
         notes.append(f"{arm}: {len(graded)}/{len(runs)} graded ({reasons})")
@@ -55,7 +58,7 @@ def main() -> None:
     judge = sum(run.get("judgeCostUsd", 0) for r in results for c in r["cases"] for arm in c["arms"].values() for run in arm)
     version = results[0].get("claudeVersion", "?") if results else "?"
     print(f"# Eval results\n\nClaude Code {version}; agent runs ${cost:.2f}, judge calls ${judge:.2f}.\n")
-    print("Score is the mean fraction of graders passed over completed, graded runs. Δ = with minus without. Failing graders")
+    print("Score is the mean fraction of graders passed over graded runs. Δ = with minus without. Failing graders")
     print("lists every grader that failed in at least one run with the plugin, with its pass rate.\n")
     by_skill: dict[str, list[dict]] = defaultdict(list)
     for r in results:

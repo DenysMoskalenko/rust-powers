@@ -599,8 +599,8 @@ variant per answer.
 The claim and the check have to be one command, or two concurrent retries both believe they are
 first. `SET key marker NX EX ttl` is that command, with a *short* TTL: a claim never followed by a
 `store` (the pod restarted mid-request) would otherwise block the key for the whole replay window.
-That short TTL is a trade, not a free win - the ceiling below. The result then gets its own 24 h
-`EX`. Store the fingerprint and the response, never the body: it is user data and can be large.
+The result then gets its own 24 h `EX`. Store the fingerprint and the response, never the body: it
+is user data and can be large.
 
 Short means the request timeout plus a margin: 45 s over the scaffold's 30 s `REQUEST_TIMEOUT`.
 At the timeout the handler is cancelled in the middle of the effect, the client is answered 503
@@ -608,24 +608,27 @@ and retries at once. A claim that ended in that same instant would hand the retr
 while the provider is still finishing the first call; with the margin the retry is answered 409
 and comes back later.
 
-A crash or expiry between the charge and its Redis record can run the effect again. Send the
-provider the same key on every retry of that logical payment, including after Redis loses the
-claim. Derive it from the verified caller, a fixed operation name and the client key. A raw
-header can collide across customers sharing a merchant account. The body belongs in the
-fingerprint: changing it must never generate a second provider key. For a database write,
-store the idempotency row in the same transaction as the effect (`sea-orm-postgres`).
+What this buys and what it does not. Redis dedups concurrent retries and replays the stored
+response; it does not make the effect atomic with the record of it. A crash between the effect and
+`store`, or a handler slower than the claim's TTL, lets the claim expire, and the next retry runs
+the effect again. The effect must therefore be safe to repeat, or the provider must deduplicate it: send
+`provider_key`, derived from the verified caller, a fixed operation name and the client's key, on
+every attempt. Forwarding the raw header is not enough: your customers share one merchant account
+at the provider, so two of them sending `Idempotency-Key: 1` collide there.
+When the effect is a database write, do not use this at all - write the idempotency row in the
+same transaction as the write, which is `sea-orm-postgres`'s.
 
-Each successful claim carries a fresh owner token. Compare its whole marker atomically on
-release after a failed effect and on store after a successful one. If another attempt now owns
-the key, leave its result or claim intact. Return the successful payment even when storing the
-response fails. Record that failure and rely on provider deduplication during its retention
-window.
+On a live service, changing how the provider key is derived turns a retry that spans the deploy
+into a second payment. Close the endpoint for the clients' retry window, and never run old and new
+pods together.
 
-For a service already in production, keep each payment's original provider ID on retries. When
-switching from raw headers, recover that ID from a durable payment record, or drain and
-reconcile outstanding operations before enabling the new scheme. A Redis miss alone cannot
-tell whether the old provider call succeeded. Drain writers that still store unconditionally
-before allowing a new writer to take over an expired claim.
+Two failures have their own rule, and `complete` below applies both. An effect that fails gives
+the claim back (`release`): without it every retry is answered 409 until the TTL although no
+attempt is running. A `store` that fails after the effect succeeded is logged and counted, and the
+request still answers with the success: a 503 there reports a completed charge as a failure.
+`store` and `release` compare the claim's marker first, and a fresh `owner` makes every attempt's
+marker unique: an attempt that outlived its claim must not replace or free the claim of the retry
+that followed it.
 
 ```toml
 sha2 = "0.11"   # add when needed; already in the lock file through sqlx-postgres, so nothing new compiles
@@ -652,10 +655,7 @@ use crate::error::AppError;
 
 /// How long a claim without a `store` blocks retries: the request timeout plus
 /// a margin, so the retry that follows a timed-out attempt is answered 409
-/// instead of starting a second run beside it. Both ends cost something: the
-/// 24 h result TTL would make one crash mid-request block the key for a day,
-/// and this short TTL instead lets the retry after that crash re-run the
-/// effect - which is why the effect must survive that.
+/// instead of starting a second run beside it.
 pub const IN_FLIGHT_TTL: Duration = REQUEST_TIMEOUT.saturating_add(Duration::from_secs(15));
 /// The replay window. 24 hours is the usual contract.
 pub const RESULT_TTL: Duration = Duration::from_hours(24);
@@ -672,13 +672,14 @@ struct Entry {
     fingerprint: String,
     /// `None` while the first attempt is still running.
     response: Option<StoredResponse>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Unique per attempt; `None` once the response is stored.
     owner: Option<Uuid>,
 }
 
 #[derive(Debug)]
 pub enum Claim {
-    /// The exact Redis marker this attempt must still own to store or release.
+    /// This request owns the key while Redis still holds this marker. Pass it
+    /// to `complete`, which does the work and stores or releases.
     Fresh(String),
     /// Same key, same fingerprint, finished: replay it.
     Replay(StoredResponse),
@@ -701,15 +702,18 @@ pub fn fingerprint(method: &str, target: &str, body: &[u8]) -> String {
     hex_digest(hasher)
 }
 
-/// Stable across retries and replicas sharing the provider account. The operation is a fixed
-/// service/operation name and never includes the payload, request id or claim owner.
+/// The key the provider sees: the same on every retry, different for another
+/// caller or operation. The body stays out of it, or a changed body would be a
+/// second payment. Each part is length-prefixed, so `("a", "bc")` and
+/// `("ab", "c")` differ; a digest, so a long header cannot exceed the
+/// provider's length limit.
 #[must_use]
-pub fn provider_key(caller: Uuid, operation: &str, client_key: &str) -> String {
+pub fn provider_key(caller: &str, operation: &str, client_key: &str) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(caller.as_bytes());
-    hasher.update((operation.len() as u64).to_be_bytes());
-    hasher.update(operation.as_bytes());
-    hasher.update(client_key.as_bytes());
+    for part in [caller, operation, client_key] {
+        hasher.update((part.len() as u64).to_be_bytes());
+        hasher.update(part);
+    }
     hex_digest(hasher)
 }
 
@@ -758,6 +762,9 @@ pub async fn claim(
     })
 }
 
+/// Replaces this attempt's marker with the response and starts the replay
+/// window. An explicit `EX`, not `KEEPTTL`: the marker's TTL was the short
+/// in-flight one.
 static STORE: LazyLock<redis::Script> = LazyLock::new(|| {
     redis::Script::new(
         r"if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
@@ -792,6 +799,8 @@ async fn store(
     Ok(stored)
 }
 
+/// Deletes the key only while it still holds this attempt's marker: a stored
+/// response, or another attempt's claim, is left alone.
 static RELEASE: LazyLock<redis::Script> = LazyLock::new(|| {
     redis::Script::new(
         r"if redis.call('GET', KEYS[1]) == ARGV[1] then
@@ -801,6 +810,8 @@ static RELEASE: LazyLock<redis::Script> = LazyLock::new(|| {
     )
 });
 
+/// Give the claim back after a failed effect. Best effort: when Redis cannot
+/// be reached the claim expires by itself after `IN_FLIGHT_TTL`.
 #[tracing::instrument(skip_all, fields(db.system = "redis", db.operation = "EVALSHA"))]
 async fn release(conn: &ConnectionManager, key: &str, marker: &str) {
     let released: Result<bool, _> = RELEASE.key(key).arg(marker).invoke_async(&mut conn.clone()).await;
@@ -859,8 +870,6 @@ fn parse_error(e: &serde_json::Error) -> redis::RedisError {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
-
     use redis::AsyncCommands;
     use testcontainers::{ImageExt, runners::AsyncRunner};
     use testcontainers_modules::redis::{REDIS_PORT, Redis};
@@ -869,80 +878,72 @@ mod tests {
     use super::{Claim, StoredResponse, claim, provider_key, release, store};
 
     #[test]
-    fn provider_retries_keep_the_same_payment_identity() {
-        let alice = Uuid::from_u128(1);
-        let bob = Uuid::from_u128(2);
-        assert_eq!(provider_key(alice, "charge", "1"), "44025d5d6683ebfeff01769f429c1aa9f21fcd194aa475d05033797a51e375a2");
-        let mut provider = HashSet::new();
-        assert!(provider.insert(provider_key(alice, "charge", "1")));
-        assert!(!provider.insert(provider_key(alice, "charge", "1")));
-        assert!(provider.insert(provider_key(bob, "charge", "1")));
-        assert!(provider.insert(provider_key(alice, "refund", "1")));
-        assert!(provider.insert(provider_key(alice, "charg", "e1")));
+    fn the_provider_key_separates_callers_and_operations() {
+        let key = provider_key("alice", "payments.charge", "1");
+        assert_eq!(key, provider_key("alice", "payments.charge", "1"));
+        assert_ne!(key, provider_key("bob", "payments.charge", "1"));
+        assert_ne!(key, provider_key("alice", "payments.refund", "1"));
+        assert_ne!(provider_key("a", "bc", "1"), provider_key("ab", "c", "1"));
     }
 
+    /// Connects by itself: `src/` cannot reach the suite's fixture in `tests/`.
     #[tokio::test]
-    async fn only_the_current_claim_can_change_the_entry() -> anyhow::Result<()> {
+    async fn an_expired_attempt_cannot_touch_the_claim_after_it() -> anyhow::Result<()> {
         let container;
         let url = if let Ok(url) = std::env::var("TEST_REDIS_URL") {
             url
         } else {
             container = Redis::default().with_tag("8-alpine").start().await?;
-            let host = container.get_host().await?;
             let port = container.get_host_port_ipv4(REDIS_PORT).await?;
-            format!("redis://{host}:{port}")
+            format!("redis://{}:{port}", container.get_host().await?)
         };
         let mut conn = redis::Client::open(url)?.get_connection_manager().await?;
         let key = format!("test:{}:idem", Uuid::now_v7());
-        let result = StoredResponse { status: 201, body: serde_json::json!({"paid": true}) };
-        for next in ["original", "changed"] {
-            let Claim::Fresh(old) = claim(&conn, &key, "original").await? else {
-                anyhow::bail!("expected an unclaimed key");
-            };
-            assert!(conn.expire::<_, bool>(&key, 0).await?);
-            let Claim::Fresh(current) = claim(&conn, &key, next).await? else {
-                anyhow::bail!("expected a replacement claim");
-            };
-            release(&conn, &key, &old).await;
-            assert!(matches!(claim(&conn, &key, next).await?, Claim::InFlight));
-            assert!(!store(&conn, &key, &old, "original", result.clone()).await?);
-            assert!(store(&conn, &key, &current, next, result.clone()).await?);
-            assert!(matches!(claim(&conn, &key, next).await?, Claim::Replay(_)));
-            assert!(conn.expire::<_, bool>(&key, 0).await?);
-        }
-        conn.set_ex::<_, _, ()>(&key, r#"{"fingerprint":"old","response":null}"#, 45).await?;
-        assert!(matches!(claim(&conn, &key, "old").await?, Claim::InFlight));
-        let legacy = r#"{"fingerprint":"old","response":{"status":201,"body":"receipt"}}"#;
-        conn.set_ex::<_, _, ()>(&key, legacy, 60).await?;
-        assert!(matches!(claim(&conn, &key, "old").await?,
-            Claim::Replay(stored) if stored.status == 201 && stored.body == "receipt"));
+        let response = StoredResponse { status: 201, body: serde_json::json!({ "paid": true }) };
+
+        let Claim::Fresh(expired) = claim(&conn, &key, "same").await? else {
+            anyhow::bail!("the key is new");
+        };
+        conn.del::<_, ()>(&key).await?;
+        let Claim::Fresh(current) = claim(&conn, &key, "same").await? else {
+            anyhow::bail!("the first claim is gone");
+        };
+
+        release(&conn, &key, &expired).await;
+        assert!(!store(&conn, &key, &expired, "same", response.clone()).await?);
+        assert!(matches!(claim(&conn, &key, "same").await?, Claim::InFlight));
+        assert!(store(&conn, &key, &current, "same", response).await?);
+        assert!(matches!(claim(&conn, &key, "same").await?, Claim::Replay(r) if r.status == 201));
+        assert!(matches!(claim(&conn, &key, "other").await?, Claim::Mismatch));
         Ok(())
     }
 }
 ```
 
-In the service test suite, reuse its Redis fixture for the ownership test above.
-
-The payment handler below uses the account's authenticated internal `caller_id: Uuid`.
-Its fixed-width display makes the existing Redis prefix and header unambiguous. For arbitrary
-string identities use length framing, and preserve the lookup for existing replay records
-through their TTL. Older entries carry no owner: completed ones still replay and older
-in-flight markers continue to block until they finish or expire. The provider key is a
-64-character hex digest. Use a representation accepted by your provider.
+The handler side, with the key scoped to the caller so one client's `Idempotency-Key: 1` cannot
+collide with another's. The claim's error is mapped through `required` (`cache::required`, or
+`redis_errors::required` in a service without a cache module), because a request that promised
+idempotency cannot start without it; `complete` owns every outcome after that. The handler takes
+`State`, `AuthUser`, `Uri`, `HeaderMap` and, last, `body: Bytes`, because the fingerprint needs the
+raw bytes and `Valid<T>` consumes them. `Json::from_bytes` does not check `Content-Type`, so this
+route accepts JSON sent as `text/plain` where the others answer 415:
 
 ```rust
+let Json(input) = Json::<NewPayment>::from_bytes(&body)?;
+input.validate()?;
 let header = headers
     .get("idempotency-key")
     .and_then(|v| v.to_str().ok())
     .ok_or_else(|| AppError::BadRequest("Idempotency-Key header is required".to_owned()))?;
-let key = format!("app:v1:idem:{caller_id}:{header}");
-let provider_key = idempotency::provider_key(caller_id, "orders-api/payments.charge", header);
+let key = format!("app:v1:idem:{}:{header}", user.0.sub);
 let target = uri.path_and_query().map_or(uri.path(), |target| target.as_str());
-let fingerprint = idempotency::fingerprint(method.as_str(), target, &body);
+let fingerprint = idempotency::fingerprint("POST", target, &body);
 let claim = idempotency::claim(&state.redis, &key, &fingerprint)
     .await
     .map_err(|e| cache::required(e, "idempotency store"))?;
 idempotency::complete(&state.redis, &key, &fingerprint, claim, async || {
+    // Never `header` itself: it is unique per customer, not across the merchant account.
+    let provider_key = idempotency::provider_key(&user.0.sub, "payments.charge", header);
     let created = state.payments.charge(&input, &provider_key).await?;
     let body = serde_json::to_value(&created).map_err(anyhow::Error::from)?;
     Ok(StoredResponse { status: 201, body })

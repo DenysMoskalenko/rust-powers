@@ -268,9 +268,11 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 unmaintained = "workspace"   # a scope, not a level: all | workspace | transitive | none
 unsound = "all"
 yanked = "deny"
-# Explicit and empty: an advisory is only ever waived here, with its RUSTSEC id
-# and a reason, so the waiver stays reviewable.
-ignore = []
+# An advisory is only ever waived here, with its RUSTSEC id and a reason, so
+# the waiver stays reviewable.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known flaw; sea-orm 2.0 has no jiff feature to move to" },
+]
 
 [licenses]
 confidence-threshold = 0.93

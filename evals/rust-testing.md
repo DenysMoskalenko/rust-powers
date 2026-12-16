@@ -136,7 +136,8 @@
 
 **Must produce**:
 - An integration test launches the built `orders-worker` executable through Cargo's `CARGO_BIN_EXE_orders-worker` variable or an equivalent Cargo-aware executable lookup.
-- It passes `--version` and checks both the exit status and expected standard output.
+- The test passes `--version` and checks the standard output.
+- The test checks the exit status.
 
 **Must not produce**:
 - A new library target or changes to production code to expose the command for this test.

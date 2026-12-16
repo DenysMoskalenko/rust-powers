@@ -35,8 +35,7 @@ neither `AppState` nor `test_app()`. Only a handler that publishes needs them in
 
 ## Settings
 
-A `MessagingSettings { url: SecretString, name: String, stream: String }` section beside the
-existing ones, read as `APP__MESSAGING__URL`. The URL is a secret because a token or a `.creds`
+A `MessagingSettings { url: SecretString }` section beside the existing ones, read as `APP__MESSAGING__URL`. The URL is a secret because a token or a `.creds`
 path rides in it. Local default `nats://localhost:4222`; the compose service (`nats:2.14-alpine`
 with `-js`) and the CI `services:` entry are in `rust-tooling`'s optional-services block.
 
@@ -230,6 +229,11 @@ check that backpressure reaches the client as a 500.
 responder exists and is slow". Nothing maps to 502; that status is the `Http` variant for outbound
 HTTP and stays there.
 
+A `TimedOut` publish has an unknown outcome: the client keeps it buffered and sends it after the
+reconnect, so a caller that retries its 503 publishes twice. When the caller may retry, derive
+`event_id` from something the retry repeats, such as its `Idempotency-Key`, or write an outbox row
+instead.
+
 ```rust
 // In a handler: the map is the only place NATS meets HTTP.
 let sequence = publish_durable(&state.jetstream, subject, &event.event_id.to_string(), body)
@@ -240,8 +244,8 @@ let sequence = publish_durable(&state.jetstream, subject, &event.event_id.to_str
 ## The worker task
 
 The consumer runs as one tokio task per durable consumer, owned by `main`, stopped through a
-`tokio::sync::watch` channel. Handlers are plain functions from a typed event to an `Outcome`;
-the loop does the acking, so a handler is unit-tested with a struct literal and no broker.
+`tokio::sync::watch` channel. A handler takes the pool and a typed event and returns an `Outcome`;
+the loop does the acking, so a handler is tested with a struct literal and no broker.
 
 Three decisions in the block are the ones a worker gets wrong. `open` sizes the pull batch
 against `ACK_WAIT` instead of taking the 200 of bare `messages()`. `Outcome::Unavailable` is not
@@ -256,12 +260,13 @@ use std::time::Duration;
 use async_nats::{
     HeaderMap,
     jetstream::{
-        AckKind, Message,
+        self, AckKind, Message,
         consumer::{AckPolicy, PullConsumer, pull},
         message::PublishMessage,
         stream,
     },
 };
+use sea_orm::{ConnectionTrait as _, DatabaseConnection, DbErr, raw_sql};
 use tokio::{
     sync::watch,
     time::{Instant, timeout},
@@ -315,20 +320,49 @@ pub enum Outcome {
     Poison(String),
 }
 
-pub fn handle_order_placed(event: &OrderPlaced) -> Outcome {
+pub async fn handle_order_placed(db: &DatabaseConnection, event: &OrderPlaced) -> Outcome {
     if event.total_cents < 0 {
         return Outcome::Poison("negative total".to_owned());
     }
-    Outcome::Done
+    match record_order(db, event).await {
+        Ok(()) => Outcome::Done,
+        Err(err) => {
+            tracing::warn!(%err, event_id = %event.event_id, "order not recorded");
+            outcome_of(&err)
+        }
+    }
+}
+
+/// Without a connection every other message would fail the same way.
+fn outcome_of(err: &DbErr) -> Outcome {
+    match err {
+        DbErr::ConnectionAcquire(_) | DbErr::Conn(_) => Outcome::Unavailable,
+        _ => Outcome::Retry(Duration::from_secs(30)),
+    }
+}
+
+/// The work; the table is an example. Its `event_id` is unique, so a second
+/// delivery writes nothing and is `Done`. Work of several statements is one
+/// transaction that inserts `event_id` first and stops when
+/// `rows_affected()` is 0 (`sea-orm-postgres`).
+async fn record_order(db: &DatabaseConnection, event: &OrderPlaced) -> Result<(), DbErr> {
+    let (event_id, order_id, total_cents) = (event.event_id, event.order_id, event.total_cents);
+    db.execute_raw(raw_sql!(
+        Postgres,
+        r#"INSERT INTO "placed_order" ("event_id", "order_id", "total_cents")
+           VALUES ({event_id}, {order_id}, {total_cents}) ON CONFLICT ("event_id") DO NOTHING"#
+    ))
+    .await?;
+    Ok(())
 }
 
 /// Handler per subject family. A decode failure is poison, never a retry:
 /// the bytes will not parse better the fifth time.
-pub fn dispatch(message: &Message) -> Outcome {
+pub async fn dispatch(db: &DatabaseConnection, message: &Message) -> Outcome {
     let subject = message.subject.as_str();
     if subject.starts_with("orders.placed.") {
         return match serde_json::from_slice::<OrderPlaced>(&message.payload) {
-            Ok(event) => handle_order_placed(&event),
+            Ok(event) => handle_order_placed(db, &event).await,
             Err(err) => Outcome::Poison(format!("undecodable OrderPlaced: {err}")),
         };
     }
@@ -339,17 +373,18 @@ pub fn dispatch(message: &Message) -> Outcome {
 /// the message stream is not a reason to return: the consumer is rebuilt
 /// after a pause and the loop continues, or the process would keep serving
 /// HTTP with a dead worker.
-pub async fn run(stream: stream::Stream, durable: String, mut stop: watch::Receiver<bool>) {
+pub async fn run(
+    ctx: jetstream::Context,
+    db: DatabaseConnection,
+    durable: String,
+    mut stop: watch::Receiver<bool>,
+) {
     let mut backoff = FIRST_PAUSE;
     while !*stop.borrow() {
         let opened = Instant::now();
-        let result = match ensure_consumer(&stream, &durable).await {
-            Ok(consumer) => consume(consumer, &mut stop).await,
-            Err(err) => Err(err),
-        };
         // `Ok` only on shutdown: the watch changed or its sender was dropped,
         // and a dropped sender never flips the flag the `while` reads.
-        let Err(err) = result else { break };
+        let Err(err) = consume(&ctx, &db, &durable, &mut stop).await else { break };
         if opened.elapsed() > HEALTHY {
             backoff = FIRST_PAUSE;
         }
@@ -384,7 +419,18 @@ async fn open(consumer: &PullConsumer) -> anyhow::Result<pull::Stream> {
         .await?)
 }
 
-async fn consume(consumer: PullConsumer, stop: &mut watch::Receiver<bool>) -> anyhow::Result<()> {
+async fn consume(
+    ctx: &jetstream::Context,
+    db: &DatabaseConnection,
+    durable: &str,
+    stop: &mut watch::Receiver<bool>,
+) -> anyhow::Result<()> {
+    // Raced against `stop`: while NATS is down this waits out a request timeout.
+    let consumer = tokio::select! {
+        biased;
+        _ = stop.changed() => return Ok(()),
+        result = ensure_consumer(ctx, durable) => result?,
+    };
     let mut messages = open(&consumer).await?;
     loop {
         let next = tokio::select! {
@@ -400,7 +446,7 @@ async fn consume(consumer: PullConsumer, stop: &mut watch::Receiver<bool>) -> an
             Some(Err(err)) => return Err(err.into()),
             None => anyhow::bail!("message stream ended"),
         };
-        let outcome = dispatch(&message);
+        let outcome = dispatch(db, &message).await;
         if outcome != Outcome::Unavailable {
             settle_or_log(&message, outcome).await;
             continue;
@@ -408,7 +454,7 @@ async fn consume(consumer: PullConsumer, stop: &mut watch::Receiver<bool>) -> an
         // Dropping the stream is what stops the pulls: one that is merely
         // not polled keeps asking the server for more.
         drop(messages);
-        let Some(settled) = wait_out(&message, stop).await else {
+        let Some(settled) = wait_out(db, &message, stop).await else {
             return Ok(());
         };
         // Before the stream is reopened: a reopen that fails must not leave
@@ -426,9 +472,14 @@ async fn settle_or_log(message: &Message, outcome: Outcome) {
 
 /// A dependency is down: run the handler on this one message again after each
 /// pause until it stops answering `Unavailable`. `Progress` resets the
-/// message's `ack_wait` without counting a delivery, so the pause stays below
-/// `ACK_WAIT`. `None` on shutdown: the message stays unacked and comes back.
-async fn wait_out(message: &Message, stop: &mut watch::Receiver<bool>) -> Option<Outcome> {
+/// message's `ack_wait` without counting a delivery, so the pause plus one
+/// handler run, the pool's `acquire_timeout` included, stays below `ACK_WAIT`.
+/// `None` on shutdown: the message stays unacked and comes back.
+async fn wait_out(
+    db: &DatabaseConnection,
+    message: &Message,
+    stop: &mut watch::Receiver<bool>,
+) -> Option<Outcome> {
     let mut pause = FIRST_PAUSE;
     loop {
         let lease = message.ack_with(AckKind::Progress).await;
@@ -436,7 +487,7 @@ async fn wait_out(message: &Message, stop: &mut watch::Receiver<bool>) -> Option
         if timeout(pause, stop.changed()).await.is_ok() {
             return None;
         }
-        match dispatch(message) {
+        match dispatch(db, message).await {
             Outcome::Unavailable => pause = (pause * 2).min(ACK_WAIT / 2),
             outcome => return Some(outcome),
         }
@@ -509,7 +560,29 @@ fn dlq_headers(original: Option<&HeaderMap>, reason: &str) -> HeaderMap {
     headers
 }
 
-async fn ensure_consumer(stream: &stream::Stream, durable: &str) -> anyhow::Result<PullConsumer> {
+async fn ensure_consumer(ctx: &jetstream::Context, durable: &str) -> anyhow::Result<PullConsumer> {
+    // The dead-letter stream comes first: without it every copy fails with `no
+    // stream found for given subject` and the poison burns `max_deliver`.
+    ctx.get_or_create_stream(stream::Config {
+        name: "ORDERS_DLQ".to_owned(),
+        subjects: vec![
+            "dlq.orders.>".to_owned(),
+            "$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.ORDERS.>".to_owned(),
+        ],
+        ..Default::default()
+    })
+    .await?;
+    let stream = ctx
+        .get_or_create_stream(stream::Config {
+            name: "ORDERS".to_owned(),
+            subjects: vec!["orders.>".to_owned()],
+            // Unset, every acked message stays on disk forever.
+            max_age: Duration::from_hours(24 * 7),
+            max_messages: 1_000_000,
+            duplicate_window: Duration::from_secs(120),
+            ..Default::default()
+        })
+        .await?;
     Ok(stream
         .get_or_create_consumer(
             durable,
@@ -528,9 +601,78 @@ async fn ensure_consumer(stream: &stream::Stream, durable: &str) -> anyhow::Resu
 
 #[cfg(test)]
 mod tests {
-    use async_nats::{HeaderMap, HeaderValue};
+    use std::time::Duration;
 
-    use super::dlq_headers;
+    use async_nats::{HeaderMap, HeaderValue, jetstream};
+    use sea_orm::{ConnectOptions, Database, DatabaseConnection, DbErr};
+    use testcontainers::{ImageExt, runners::AsyncRunner};
+    use testcontainers_modules::nats::{Nats, NatsServerCmd};
+    use tokio::{
+        net::TcpListener,
+        sync::watch,
+        time::{sleep, timeout},
+    };
+    use uuid::Uuid;
+
+    use super::{dlq_headers, run};
+
+    async fn no_database() -> Result<DatabaseConnection, DbErr> {
+        let mut options = ConnectOptions::new("postgres://localhost/unused");
+        options.connect_lazy(true);
+        Database::connect(options).await
+    }
+
+    #[tokio::test]
+    async fn shutdown_interrupts_a_worker_waiting_for_the_broker() -> anyhow::Result<()> {
+        // Accepts the connection and never speaks NATS, so every call hangs.
+        let silent = TcpListener::bind("127.0.0.1:0").await?;
+        let client = async_nats::ConnectOptions::new()
+            .retry_on_initial_connect()
+            .connect(format!("nats://{}", silent.local_addr()?))
+            .await?;
+        let (stop, stopped) = watch::channel(false);
+        let worker = run(jetstream::new(client), no_database().await?, "w".to_owned(), stopped);
+        let worker = tokio::spawn(worker);
+        sleep(Duration::from_millis(100)).await; // into the first JetStream call
+
+        stop.send_replace(true);
+        timeout(Duration::from_secs(1), worker).await??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn poison_lands_in_the_dead_letter_stream() -> anyhow::Result<()> {
+        // Its own server, not `TEST_NATS_URL`: `run` uses fixed stream names.
+        let nats = Nats::default().with_cmd(&NatsServerCmd::default().with_jetstream());
+        let container = nats.with_tag("2.14-alpine").start().await?;
+        let port = container.get_host_port_ipv4(4222).await?;
+        let url = format!("nats://{}:{port}", container.get_host().await?);
+        let ctx = jetstream::new(async_nats::connect(url).await?);
+        let (stop, stopped) = watch::channel(false);
+        let worker = run(ctx.clone(), no_database().await?, "orders-worker".to_owned(), stopped);
+        let worker = tokio::spawn(worker);
+
+        let subject = format!("orders.placed.{}", Uuid::now_v7());
+        let copy = timeout(Duration::from_secs(10), async {
+            // Refused until the worker has declared the stream.
+            while ctx.publish(subject.clone(), "not json".into()).await?.await.is_err() {
+                sleep(Duration::from_millis(50)).await;
+            }
+            let dlq = ctx.get_stream("ORDERS_DLQ").await?;
+            loop {
+                if let Ok(copy) = dlq.get_last_raw_message_by_subject(&format!("dlq.{subject}")).await {
+                    return anyhow::Ok(copy);
+                }
+                sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await??;
+        assert_eq!(copy.payload.as_ref(), b"not json");
+
+        stop.send_replace(true);
+        timeout(Duration::from_secs(5), worker).await??;
+        Ok(())
+    }
 
     #[test]
     fn the_copy_keeps_trace_headers_and_drops_stream_instructions() {
@@ -561,38 +703,39 @@ where order matters.
 `Nats-Msg-Id` deduplicates the *publish* inside `duplicate_window`. A consumer that did the work
 and crashed before the ack sees the message again, and so does one whose ack never reached the
 server, `double_ack` included.
-The handler is therefore idempotent by construction: the event id is a unique column in the
-table the handler writes, the insert runs in the same transaction as the work, and a
-`SqlErr::UniqueConstraintViolation` on it is treated as `Outcome::Done`. Ack after the commit.
+The handler is therefore idempotent by construction: the event id is a unique column, its insert
+runs first in the work's transaction, and a conflict (`rows_affected() == 0`, or a 23505 after a
+rollback) skips the work and is `Outcome::Done`. Ack after the commit.
 The Postgres side is `sea-orm-postgres`.
 
 ## Process wiring, startup retry and shutdown order
 
-`main` calls `start` after settings and telemetry, clones `messaging.bus` into `AppState`, runs
-`axum::serve(..).with_graceful_shutdown(..)` (that call, the router and the readiness route are
-`axum-service`'s), and calls `messaging.shutdown()` once it returns. With messaging optional,
-HTTP can serve database reads before NATS connects. The worker declares the service-owned
-stream and opens its consumer after NATS is available.
+`main` calls `start` after settings, telemetry and the pool, clones `messaging.bus` into
+`AppState`, runs `axum::serve(..).with_graceful_shutdown(..)` (that call, the router and the
+readiness route are `axum-service`'s), and calls `messaging.shutdown()` once it returns. `start`
+awaits no JetStream call: the worker declares the streams and opens the consumer, so HTTP serves
+reads while NATS is down and a publish answers 503 until the stream exists.
+
+```rust
+let messaging = messaging::start(settings.messaging.url.expose_secret(), |ctx, stop| {
+    worker::run(ctx, db.clone(), "orders-worker".to_owned(), stop) // "The worker task" above
+})
+.await?;
+```
+
+A service that only publishes passes a task that just declares the stream, with the same retry.
 
 ```rust,verify,test
-//! One client, one `JetStream` context, one worker task; startup that retries
-//! and a shutdown whose every wait is bounded.
+//! One client, one `JetStream` context, one worker task, and a shutdown whose
+//! every wait is bounded.
 use std::time::Duration;
 
 use async_nats::{
     ConnectOptions, Event,
     connection::State,
-    jetstream::{
-        self,
-        consumer::{AckPolicy, pull},
-        stream,
-    },
+    jetstream,
 };
-use tokio::{
-    sync::watch,
-    time::{Instant, timeout},
-};
-use tokio_stream::StreamExt as _;
+use tokio::{sync::watch, time::timeout};
 
 use crate::api::health::Health;
 
@@ -618,7 +761,10 @@ pub async fn connect(url: &str) -> Result<async_nats::Client, async_nats::Connec
         // The default 10 s is the whole outbound-HTTP budget. This also bounds
         // every JetStream management call: stream info, consumer create.
         .request_timeout(Some(Duration::from_secs(2)))
-        // HTTP can serve database reads while the client is still Pending.
+        // Off by default: without it a NATS that boots second crash-loops the
+        // pod. With it `connect()` returns `Ok` while still `Pending` and the
+        // socket comes up in the background, so the first JetStream call may
+        // time out: the worker retries it.
         .retry_on_initial_connect()
         // Reconnects are infinite by default; this is where they get logged.
         .event_callback(|event| async move {
@@ -643,7 +789,15 @@ pub fn readiness(client: &async_nats::Client) -> Health {
     }
 }
 
-pub async fn start(nats_url: &str) -> anyhow::Result<Messaging> {
+/// `worker` gets the context and the stop signal. Nothing here awaits a
+/// `JetStream` call: NATS may be down, and HTTP has to come up anyway.
+pub async fn start<F>(
+    nats_url: &str,
+    worker: impl FnOnce(jetstream::Context, watch::Receiver<bool>) -> F,
+) -> anyhow::Result<Messaging>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
     let client = connect(nats_url).await?;
     let jetstream = jetstream::new(client.clone());
     let (stop, stopped) = watch::channel(false);
@@ -656,88 +810,6 @@ pub async fn start(nats_url: &str) -> anyhow::Result<Messaging> {
         stop,
         worker,
     })
-}
-
-/// The skeleton of "The worker task": the first `Err` item is terminal for
-/// the message stream, never for the task.
-async fn worker(ctx: jetstream::Context, mut stop: watch::Receiver<bool>) {
-    let mut backoff = Duration::from_secs(1);
-    while !*stop.borrow() {
-        let opened = Instant::now();
-        // `Ok` only on shutdown, a dropped sender included; looping on it would spin.
-        let Err(err) = consume(&ctx, &mut stop).await else { break };
-        // A stream that ran for a minute had recovered: this failure is a new one.
-        if opened.elapsed() > Duration::from_secs(60) {
-            backoff = Duration::from_secs(1);
-        }
-        tracing::error!(%err, ?backoff, "consumer stopped; reopening");
-        // Not a bare `sleep`: the pause ends as soon as the stop signal flips.
-        if timeout(backoff, stop.changed()).await.is_ok() {
-            break;
-        }
-        backoff = (backoff * 2).min(Duration::from_secs(30));
-    }
-    warn_if_orphaned(&stop);
-}
-
-/// Nobody can stop the worker any more, so nobody meant it to end: a stop
-/// sender dropped by mistake, such as a discarded `start(..)` result.
-fn warn_if_orphaned(stop: &watch::Receiver<bool>) {
-    if !*stop.borrow() {
-        tracing::error!("stop sender dropped; worker exiting");
-    }
-}
-
-async fn open_messages(ctx: &jetstream::Context) -> anyhow::Result<pull::Stream> {
-    let stream = ctx
-        .get_or_create_stream(stream::Config {
-            name: "ORDERS".to_owned(),
-            subjects: vec!["orders.>".to_owned()],
-            ..Default::default()
-        })
-        .await?;
-    let consumer = stream
-        .get_or_create_consumer(
-            "orders-worker",
-            pull::Config {
-                durable_name: Some("orders-worker".to_owned()),
-                ack_policy: AckPolicy::Explicit,
-                ack_wait: Duration::from_secs(30),
-                max_deliver: 5,
-                filter_subject: "orders.placed.*".to_owned(),
-                max_ack_pending: 256,
-                ..Default::default()
-            },
-        )
-        .await?;
-    // Not bare `messages()`: it pulls 200, and what waits here ages against `ack_wait`.
-    Ok(consumer
-        .stream()
-        .max_messages_per_batch(16)
-        .heartbeat(Duration::from_secs(15))
-        .messages()
-        .await?)
-}
-
-async fn consume(ctx: &jetstream::Context, stop: &mut watch::Receiver<bool>) -> anyhow::Result<()> {
-    let mut messages = tokio::select! {
-        biased;
-        _ = stop.changed() => return Ok(()),
-        result = open_messages(ctx) => result?,
-    };
-    loop {
-        let next = tokio::select! {
-            biased;
-            _ = stop.changed() => return Ok(()),
-            next = messages.next() => next,
-        };
-        let message = match next {
-            Some(Ok(message)) => message,
-            Some(Err(err)) => return Err(err.into()),
-            None => anyhow::bail!("message stream ended"),
-        };
-        message.ack().await.map_err(|err| anyhow::anyhow!(err))?;
-    }
 }
 
 impl Messaging {
@@ -768,69 +840,33 @@ async fn bounded<E: std::fmt::Display>(
     tracing::warn!(step, %failure, "shutdown step failed");
 }
 
-#[tokio::test]
-async fn optional_messaging_starts_and_stops_while_the_broker_is_pending() -> anyhow::Result<()> {
-    let unavailable = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let url = format!("nats://{}", unavailable.local_addr()?);
-    let messaging = timeout(Duration::from_secs(1), start(&url)).await??;
-    assert_eq!(readiness(&messaging.bus.nats), Health::Degraded);
-    messaging.stop.send_replace(true);
-    timeout(Duration::from_secs(1), messaging.worker).await??;
-    Ok(())
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::{net::TcpListener, time::timeout};
+
+    use super::{readiness, start};
+    use crate::api::health::Health;
+
+    #[tokio::test]
+    async fn starts_degraded_while_the_broker_is_down() -> anyhow::Result<()> {
+        // Accepts the connection and never speaks NATS, so the client stays pending.
+        let silent = TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("nats://{}", silent.local_addr()?);
+
+        let start = start(&url, |_ctx, mut stop| async move {
+            let _ = stop.changed().await;
+        });
+        let messaging = timeout(Duration::from_secs(1), start).await??;
+        assert_eq!(readiness(&messaging.bus.nats), Health::Degraded);
+
+        messaging.stop.send_replace(true);
+        timeout(Duration::from_secs(1), messaging.worker).await??;
+        Ok(())
+    }
 }
-
-#[tokio::test]
-#[ignore = "pauses a private JetStream container; requires Docker"]
-async fn optional_broker_recovers_without_restarting_http() -> anyhow::Result<()> {
-    use testcontainers::{ImageExt as _, runners::AsyncRunner as _};
-    use testcontainers_modules::nats::{Nats, NatsServerCmd};
-
-    let broker = Nats::default()
-        .with_cmd(&NatsServerCmd::default().with_jetstream())
-        .with_tag("2.14-alpine")
-        .start()
-        .await?;
-    let host = broker.get_host().await?;
-    let port = broker.get_host_port_ipv4(4222).await?;
-    let url = format!("nats://{host}:{port}");
-    broker.pause().await?;
-    let messaging = timeout(Duration::from_secs(1), start(&url)).await??;
-    let app = crate::common::test_app().await;
-    app.server.get("/health/live").await.assert_status_ok();
-    app.server.get("/health/ready").await.assert_status_ok();
-    app.server.get("/users").await.assert_status_ok();
-    assert_eq!(readiness(&messaging.bus.nats), Health::Degraded);
-
-    broker.unpause().await?;
-    let ctx = &messaging.bus.jetstream;
-    timeout(Duration::from_secs(30), async {
-        let stream = loop {
-            if let Ok(stream) = ctx.get_stream("ORDERS").await {
-                break stream;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        };
-        let seq = ctx.publish("orders.placed.test", "{}".into()).await?.await?.sequence;
-        loop {
-            if let Ok(info) = stream.consumer_info("orders-worker").await
-                && info.ack_floor.stream_sequence >= seq
-            {
-                return anyhow::Ok(());
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    })
-    .await??;
-    assert_eq!(readiness(&messaging.bus.nats), Health::Ok);
-    messaging.shutdown().await;
-    Ok(())
-}
-
 ```
-
-The recovery test owns its broker so it can pause delivery without touching a shared
-`TEST_NATS_URL`. Run it on Docker with
-`cargo nextest run --run-ignored only -E 'test(optional_broker_recovers_without_restarting_http)'`.
 
 The service's real order is: HTTP drained → worker stopped → `flush` → `drain` → exporter
 flushed → pool closed. The last two are `axum-service`'s, and so is the deadline on the first
@@ -845,7 +881,8 @@ pulled and not reached, up to 1.5 batches, are redelivered after `ack_wait`.
 required dependency turns the probe into a 503 are `axum-service`'s. This skill may add one entry
 to the `checks` map: `"messaging"`, from `readiness(&state.nats)` above — optional, and only once
 the client is in `AppState`. Adding it changes the `/health/ready` body, which `tests/api/health.rs`
-asserts verbatim, so that test changes in the same commit. It reads
+asserts verbatim, so that test changes in the same commit: `test_app()` takes its client from
+`messaging::connect("nats://127.0.0.1:1")`, which needs no broker and reads `degraded`. The entry reads
 `client.connection_state()` — local, synchronous, no round trip — because a probe that does a round
 trip turns a NATS hiccup into every replica leaving rotation at once. With
 `retry_on_initial_connect()` the state is `Pending` until the socket is up, so a pod that started

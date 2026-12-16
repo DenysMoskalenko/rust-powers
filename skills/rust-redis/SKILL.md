@@ -207,13 +207,17 @@ bucket is ever the key. It returns `AppError::TooManyRequests { retry_after_secs
 on a Redis error, with a counter; it fails closed only where the limit guards what cannot absorb the
 traffic. Its slot in the stack and `into_make_service_with_connect_info` are `axum-service`'s.
 
-Scope Redis idempotency records to the verified caller and client key. Claim with
-`SET key marker NX EX ttl`: a fresh owner token per attempt, a TTL above `REQUEST_TIMEOUT`
-by a margin (45 s over 30). Only that marker can release on failure or store the fingerprint
-and response for 24 h. Return an already successful effect even if storing fails. Give the
-provider a stable key derived from caller, operation and client key so a retry after claim
-expiry reaches the same payment. For a database write, keep the idempotency row in the same
-transaction (`sea-orm-postgres`). A revoked token is one key per `jti`, TTL its lifetime.
+Idempotency implements `axum-service`'s contract, keyed per caller
+(`app:v1:idem:{subject}:{Idempotency-Key}`): with the raw header as the key, two clients sending
+the same value get each other's stored response. The claim is `SET key marker NX EX ttl`: a fresh
+owner token in the marker, the TTL above `REQUEST_TIMEOUT` by a margin (45 s over 30), or a slow
+first attempt is re-run. Both endings compare that marker in Lua: a failed effect releases the
+claim; `store` writes fingerprint + response (never the body) for 24 h, and its failure after the
+effect still returns the success. The effect is not atomic with
+the record, so it must be an outbound call the provider deduplicates, never a bare database write.
+Send the provider a hash of caller, operation and client key: raw headers collide across
+customers. For a create, the unique index is the idempotency key. A revoked token is one key per
+`jti`, TTL its lifetime.
 
 ## Observability and testing
 

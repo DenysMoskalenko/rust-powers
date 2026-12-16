@@ -172,7 +172,8 @@ create databases. Without one of those, use `--skip-tests` and say so in your re
 
 `verify/` is generated and gitignored. Never edit it; edit the markdown and re-run. The
 Makefile builds into `$CARGO_TARGET_DIR`, by default `rust-powers-target` in the system temp
-directory, so generated build artifacts stay outside the plugin tree.
+directory, because the plugin root is the repository root and a local Codex or Cursor install
+copies it whole; never leave a `target/` inside the repository.
 
 `make lint` runs `prek run --all-files` for whitespace, JSON, TOML, and YAML hygiene.
 
@@ -194,8 +195,8 @@ directory, so generated build artifacts stay outside the plugin tree.
 6. **Version.** Any change under `skills/<name>/` bumps that skill's `metadata.version` and the
    `version` in every plugin manifest (`.claude-plugin/plugin.json`, both version fields of
    `.claude-plugin/marketplace.json`, `.codex-plugin/plugin.json`,
-   `.cursor-plugin/plugin.json`). Claude Code users who install from GitHub receive the new version
-   through a manual update or by enabling auto-update for this marketplace.
+   `.cursor-plugin/plugin.json`). Claude Code ships an update only when that version
+   changes; GitHub installs take it through a manual update or, if enabled, auto-update.
 7. **Review.** Re-read the changed section end to end. Verify every relative path you touched
    exists. Update the rest of the plugin manifests only when the change alters what the
    plugin advertises.

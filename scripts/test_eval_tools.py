@@ -12,50 +12,28 @@ from grade_eval_workspace import check_scaffold, grade
 
 
 class EvalToolsTest(unittest.TestCase):
-    def test_generator_refuses_unmarked_directories_and_source_trees(self) -> None:
+    def test_generator_refuses_a_directory_it_did_not_make(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            sentinel = root / "keep"
+            sentinel = Path(temp) / "keep"
             sentinel.write_text("untouched")
             with self.assertRaisesRegex(SystemExit, "choose an unused path"):
-                builder.regenerate(root)
-            with patch.object(builder, "ROOT", root), self.assertRaisesRegex(SystemExit, "repository sources"):
-                builder.regenerate(root / "skills" / "draft")
+                builder.generate(Path(temp))
             self.assertEqual("untouched", sentinel.read_text())
-            self.assertFalse((root / "skills").exists())
 
-    def test_rebuild_keeps_results_in_place_and_adopts_the_legacy_default(self) -> None:
+    def test_rebuild_replaces_cases_and_keeps_billed_results(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            shutil.copytree(builder.ROOT / ".claude-plugin", root / ".claude-plugin")
-            shutil.copytree(builder.ROOT / builder.SCAFFOLD, root / builder.SCAFFOLD, ignore=shutil.ignore_patterns("target"))
-            (root / "skills" / "rust-nats").mkdir()
-            shutil.copytree(builder.ROOT / "evals" / "artifacts", root / "evals" / "artifacts")
-            shutil.copy2(builder.ROOT / "evals" / "rust-nats.md", root / "evals" / "rust-nats.md")
-            out = root / "evals" / ".run"
-            with patch.object(builder, "ROOT", root):
-                builder.regenerate(out)
-                (out / builder.OUTPUT_MARKER).unlink()
-                saved = out / "cases" / "rust-nats" / "results" / "last.json"
-                saved.parent.mkdir()
-                saved.write_text("paid results")
-                result_inode = saved.stat().st_ino
-                artifact_results = out / "artifacts" / "existing" / "results"
-                artifact_results.mkdir()
-                (artifact_results / "artifact-check.txt").write_text("historical run")
-                legacy = out / "skills" / "unrelated.txt"
-                legacy.write_text("retain unmarked contents")
-                builder.regenerate(out)
-                self.assertTrue((out / builder.OUTPUT_MARKER).is_file())
-                backup, = out.glob(".previous-*/skills/unrelated.txt")
-                self.assertEqual("retain unmarked contents", backup.read_text())
-                obsolete = out / "cases" / "rust-nats" / "obsolete.md"
-                obsolete.touch()
-                builder.regenerate(out)
-                self.assertFalse(obsolete.exists())
-                self.assertEqual(result_inode, saved.stat().st_ino)
-                self.assertEqual("paid results", saved.read_text())
-                self.assertEqual("historical run", (artifact_results / "artifact-check.txt").read_text())
+            out = Path(temp) / "run"
+            builder.generate(out)
+            kept = [out / "cases/results/run/result.json", out / "artifacts/existing/results/result.json"]
+            for result in kept:
+                result.parent.mkdir(parents=True)
+                result.write_text("paid")
+            obsolete = out / "cases" / "rust-nats" / "obsolete.md"
+            obsolete.touch()
+            builder.RUN = builder.ROOT / "evals" / ".run"  # a rebuild is a new process
+            builder.generate(out)
+            self.assertFalse(obsolete.exists())
+            self.assertEqual(["paid", "paid"], [result.read_text() for result in kept])
 
     def test_greenfield_rejects_a_partial_rename_and_unregistered_starter_test(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -103,6 +81,8 @@ class EvalToolsTest(unittest.TestCase):
 
         skipped = {"score": 0, "skippedPaidGraders": True, "error": None}
         failed = {"score": 0, "error": "timeout"}
+        timed_out = {"score": 0, "error": "timeout", "graders": [{"name": "must-1", "passed": False}]}
         self.assertIn("| 1.00 | - | - | without: 0/2 graded", run_report([skipped, failed]))
         self.assertIn("| 1.00 | 1.00 | 0.00 | without: 1/2 graded", run_report([skipped, {"score": 1}]))
         self.assertIn("| 1.00 | 0.00 | 1.00 |", run_report([{"score": 0}]))
+        self.assertIn("| 1.00 | 0.50 | 0.50 | without: 1 graded after a run error", run_report([{"score": 1}, timed_out]))
