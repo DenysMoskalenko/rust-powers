@@ -1,6 +1,5 @@
 //! The cases that prove the wiring: a create, its conflict, a miss, a list, and
 //! the three rejections that answer before the handler ever runs.
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "test helpers")]
 
 use axum::http::StatusCode;
 use serde_json::json;

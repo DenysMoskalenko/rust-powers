@@ -163,7 +163,8 @@ async fn start_reusable() -> ContainerAsync<Nats> {
     for attempt in 0..30_u32 {
         let started = Nats::default()
             .with_cmd(&cmd)
-            // The module default is 2.10.14. Pin what production runs.
+            // The module default is 2.10.14. Pin what production runs; reuse matches the
+            // name, never the image, so `docker rm -fv rust-powers-test-nats` after a change.
             .with_tag("2.15-alpine")
             .with_container_name("rust-powers-test-nats")
             .with_reuse(ReuseDirective::Always)

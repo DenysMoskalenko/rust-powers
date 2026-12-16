@@ -492,6 +492,5 @@ a plain string, sent as is; a base64 PDF goes through `document_base64`.
 Support is per-provider. rig 0.47 replaces media a model or provider cannot receive with
 placeholder text, such as `(image omitted: model does not support images)`, and sends the
 request anyway, so test the combination you ship.
-Image and audio *generation*, as opposed to input, is a separate surface.
 
 Back to the reference index in SKILL.md.

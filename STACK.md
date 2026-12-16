@@ -94,7 +94,7 @@ Re-validated on rustc 1.100.1 / clippy 0.1.100, 16 December 2026: `cargo update`
 - **Types**: chrono 0.4 (`DateTime<Utc>`), uuid v7 primary keys, rust_decimal for money.
 - **chrono is on its way out** (decided 16 December 2026, review by 16 January 2027). Upstream declared it unmaintained on 17 November (RUSTSEC-2026-0543), which fails `cargo deny check` for a direct dependency, so `deny.toml` waives that one id. It has no open vulnerability; a new one would be a separate advisory and fail the gate again. The successor is **jiff** (1.0 on 15 November), the crate chrono's maintainer recommends. chrono was picked for native support across the database layer, and no release gives jiff that yet: sea-orm merged jiff 0.2 on 15 November, after 2.0.4 (SeaQL/sea-orm#3018), jiff 1 exists only in unreleased sea-query (SeaQL/sea-query#1148), sqlx's support is open (transact-rs/sqlx#4552), and utoipa 6 and fake 5 have no jiff 1. Move at the first audit where a released sea-orm supports jiff 1. `time` works with everything today, but `OffsetDateTime` does not serialize as RFC 3339 unless every field says so, and it would mean two migrations: it is the fallback only if a chrono vulnerability lands first.
 - **UUID keys**: v7, assigned by the database with `DEFAULT uuidv7()`, so every writer shares one generator. `Uuid::now_v7()` in Rust only when the id must exist before the INSERT or the server predates Postgres 18. v4 never on a new table: its random order scatters inserts across the index.
-- **Server versions**: new services run the latest stable major of Postgres, Redis and NATS. The pins move at the first release audit after a GA, never on a beta or release candidate, and a hold names its reason here. Postgres 18 is the floor, for `uuidv7()`.
+- **Server versions**: new services run the latest stable major of Postgres, Redis and NATS. The pins move at the first release audit after a GA, never on a beta or release candidate, and a hold names its reason here. Postgres 18 is the floor, for `uuidv7()`. NATS 2.15 runs on async-nats 0.53, which has no `server_2_15` feature: those features only gate a newer server's JetStream settings, the skills use none of 2.15's, and every NATS snippet passes against 2.15.4.
 - **Cache / Redis**: not baseline; see Cache below.
 
 sea-orm 1.x → 2.0 — the renames that break nearly every pre-2026 snippet:
@@ -134,7 +134,7 @@ sea-orm 1.x → 2.0 — the renames that break nearly every pre-2026 snippet:
 - **Snapshots**: insta with `json` and `redactions`.
 - **Diff assertions**: similar-asserts.
 - **Time**: inject a `Clock` trait (`fn now(&self) -> DateTime<Utc>`) and swap a fixed clock in tests. For tokio timers use `#[tokio::test(start_paused = true)]` and `tokio::time::advance`, which need `tokio = { features = ["test-util"] }` in `[dev-dependencies]` — `full` does not include it. Cargo unions features across dependency kinds, so the dev entry only turns `test-util` on for test builds of a crate that already depends on tokio normally.
-- `clippy.toml`'s `allow-unwrap-in-tests` covers `#[test]` functions, `#[cfg(test)]` modules and, since clippy 1.100, the root package's `tests/`. A helper in a workspace member's `tests/` still warns, so a test module with non-`#[test]` helpers keeps `#![allow(clippy::unwrap_used, clippy::expect_used, reason = "test helpers")]` at the top.
+- `clippy.toml`'s `allow-unwrap-in-tests` covers `#[test]` functions, `#[cfg(test)]` modules and, since clippy 1.100, the root package's `tests/`. A helper in a workspace member's `tests/` still needs its own `#![allow(..)]`.
 - **Property tests**: proptest, add when needed.
 - **Allocation-regression tests**: stats_alloc 0.1 as a dev-dependency, add when needed, for the per-connection memory test in `rust-testing`. Last released March 2022, which would normally rule a crate out; it is under 300 lines over the stable `GlobalAlloc` trait, and the alternatives are worse: a hand-written counting allocator needs `unsafe`, which the lint table forbids, and tikv-jemallocator's build script needs `make`. The system allocator stays the production pick; no allocator crate is in the stack.
 
@@ -142,6 +142,7 @@ sea-orm 1.x → 2.0 — the renames that break nearly every pre-2026 snippet:
 
 - **rig 0.47** — the facade crate, not `rig-core`. `rig-core` has no agent layer at all: `Agent` and `Extractor` live in `rig-agent`, which `rig` re-exports. Default features are `rig-core/default`, `reqwest`, `agent`, `derive`, `rustls`, `cli`. 0.43 rewrote the public API (`AgentBuilder::new(client.completion(model))`, `.output` on `PromptResponse`, `prompt(..).stream()`), 0.44 renamed the `PromptError` variants and made `output()` a method, 0.45 moved conversation memory onto `rig-memory` stores (`.memory(store)` plus a one-segment `.conversation(log)`) and MCP onto `McpConnection`, and 0.47 replaced the compaction types with functions; the old-to-new tables are the skill's `VERSION-DRIFT.md`. MSRV 1.97.1. Gives agents, tools, structured output, RAG, 20+ providers, OTel GenAI conventions. rig retries nothing with backoff (`.retries(n)` reruns at once), so the skill's retry wrapper is hand-written and takes its jitter from `rand`, which a service using it moves from `[dev-dependencies]` to `[dependencies]`.
 - **rmcp 3**: rig-rmcp 0.47, which rig's `rmcp` feature pulls in, needs `rmcp ^3.9`, and two rmcp majors in one graph produce two incompatible `RunningService` types that `McpConnection::new` rejects. Enable rig's `rmcp` feature to use MCP tools inside an agent; the same major serves a standalone MCP server.
+- **Durable agent sessions**: rig's `postgres` feature (`rig-postgres`, which brings `pgvector`), opened on sea-orm's own pool. Picked over a hand-written `rig::memory::AsyncStore`, whose compare-and-write each store has to get right itself. It creates three `rig_memory_*` tables outside the migrations, so `make entity` must ignore them.
 
 ### Auth (add when needed)
 
@@ -163,7 +164,7 @@ sea-orm 1.x → 2.0 — the renames that break nearly every pre-2026 snippet:
 
 - **redis 1.8** (redis-rs), features `tokio-comp`, `tokio-rustls-comp` (`rediss://` to a managed cache), `connection-manager`, `script` (a default, listed so `default-features = false` cannot drop `redis::Script`). BSD-3-Clause, already in `deny.toml`. MSRV 1.88.
 - One `aio::ConnectionManager` per process, in `AppState` by value: `Clone`, one multiplexed socket, reconnects itself with backoff. Commands take `&mut self`, so clone per call, never a `Mutex`. `get_connection_manager_with_config` connects eagerly; set the `ConnectionManagerConfig` response timeout to ~100 ms (default 500 ms) so a slow cache is not a slow API.
-- `rediss://`, and async-nats over TLS, take the process-wide rustls provider. The graph compiles two (`ring` through sqlx, `aws-lc-rs` through reqwest) and nothing installs one, so the first TLS connect panics (reproduced 16 December 2026). A service using either adds `rustls` directly and installs `aws_lc_rs` first in `main`.
+- `rediss://`, and async-nats over TLS, take the process-wide rustls provider. The graph compiles two (`ring` through sqlx, `aws-lc-rs` through reqwest) and nothing installs one, so the first TLS connect panics (reproduced 16 December 2026). A service using either installs `aws_lc_rs` first in `main`: through `async_nats::rustls`, or with `rustls` as a direct dependency for `rediss://`.
 - A pool only for blocking commands: a multiplexed connection interleaves every caller, so one `BLPOP key 2` stalled an unrelated `GET` on a clone by 1.94 s (measured). A module that issues `BLPOP`/`BRPOP`/`BLMOVE`/`BZPOPMIN`/`XREAD BLOCK`/`WAIT` gets its own small `deadpool-redis` 0.23.1 pool, built with `Manager::new_with_config` and a response timeout longer than the block (the 500 ms default cancels a `BLPOP key 2`).
 - The `json` feature is the RedisJSON server module, not serde support; a `Json<T>` newtype over `serde_json` needs no feature. Keys `app:v1:entity:id`, every write has a TTL, `SCAN` never `KEYS`, an outage degrades to a miss and never a 500.
 - Pub/sub and streams belong to NATS, not Redis.
@@ -251,7 +252,7 @@ strum = { version = "0.28", features = ["derive"] }
 # async-nats = "0.53"   # jetstream, kv, object-store, service are defaults
 # redis = { version = "1.8", features = ["tokio-comp", "tokio-rustls-comp", "connection-manager", "script"] }
 # deadpool-redis = "0.23.1"   # only for blocking commands (BLPOP & co.)
-# rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }   # only for rediss:// or NATS over TLS, see rust-redis
+# rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }   # only for rediss://, see rust-redis
 
 [dev-dependencies]
 rstest = "0.29"

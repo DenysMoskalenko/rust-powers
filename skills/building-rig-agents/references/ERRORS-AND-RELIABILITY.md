@@ -431,8 +431,8 @@ override it.
   metadata, or too many overlapping tools, makes it skip yours. Verify the wiring with a
   scripted tool-call turn (see Testing) so you know whether
   the problem is your wiring or your description.
-- **Extraction fails to deserialize** — the schema is ambiguous or a field is
-  under-described. Use `///` doc comments, `Option<T>` for optional values, and enums for
+- **Extraction fails with `OutputSchemaMismatch`** — the schema is ambiguous, a field is
+  under-described, or the text lacks a required one. Use `///` doc comments, `Option<T>` for optional values, and enums for
   fixed choices.
 - **Users see each other's conversation** — memory without a conversation saves every run
   to one log named after the agent. Set `.conversation(..)` per request; see Memory.

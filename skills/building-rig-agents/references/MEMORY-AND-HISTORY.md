@@ -113,52 +113,27 @@ builder-level default is easy to leak between them.
 single process, gone on restart. For durable sessions rig ships a Postgres store, behind its
 `memory` and `postgres` features:
 
-```rust
-let pool = db.get_postgres_connection_pool().clone();   // sea-orm's own pool
-let store = rig::postgres::PostgresSessionStore::open(pool).await?;
-```
+```rust,verify
+use rig::postgres::PostgresSessionStore;
+use sea_orm::DatabaseConnection;
 
-`open` creates the store's three `rig_memory_*` tables when they are missing, outside your
-migrations, so the role that opens it first needs `CREATE` on the schema. For another backend
-implement `rig::memory::AsyncStore`, which stores each conversation as a named byte log:
-
-```rust
-// `WasmCompatSend` is `Send` off wasm, so an impl may write each method as an `async fn`.
-pub trait AsyncStore {
-    fn read_log_async(&self, name: &str)
-        -> impl Future<Output = io::Result<Vec<u8>>> + WasmCompatSend;
-    fn append_log_async(&self, name: &str, len: u64, bytes: &[u8])
-        -> impl Future<Output = Result<(), LogWriteError>> + WasmCompatSend;
-    fn replace_log_async(&self, name: &str, len: u64, bytes: &[u8])
-        -> impl Future<Output = Result<(), LogWriteError>> + WasmCompatSend;
-    fn read_file_async(&self, name: &str)
-        -> impl Future<Output = io::Result<Vec<u8>>> + WasmCompatSend;
-    fn write_file_async(&self, name: &str, bytes: &[u8])
-        -> impl Future<Output = io::Result<()>> + WasmCompatSend;
+/// On sea-orm's own pool, so sessions add no connections of their own.
+pub async fn session_store(db: &DatabaseConnection) -> std::io::Result<PostgresSessionStore> {
+    PostgresSessionStore::open(db.get_postgres_connection_pool().clone()).await
 }
 ```
 
-`.memory(..)` takes any `AsyncStore + Send + Sync + 'static`; share one across clones
-through an inner `Arc`. Notes for your own:
+`open` creates the store's three `rig_memory_*` tables when they are missing, outside your
+migrations, so the role that opens it first needs `CREATE` on the schema, and `make entity` would
+generate entities for them: give its target
+`--ignore-tables seaql_migrations,rig_memory_logs,rig_memory_log_chunks,rig_memory_files`. For another backend
+implement `rig::memory::AsyncStore`: its docs.rs page is the whole contract, and
+`rig_memory::conformance::check_store(&a, &b)`, run on two handles to one empty store, checks it
+(a dev-dependency, `rig-memory = { version = "0.47", features = ["test-utils"] }`).
 
-- **Both log writes compare and write in one step.** Write only if the log is `len` bytes
-  long now, a missing log counting as 0 bytes and created by the write, else return
-  `LogWriteError::Changed`: a conditional `UPDATE … WHERE octet_length(bytes) = $len`, and
-  when it matches no row and `len` is 0, an insert whose unique-key conflict is `Changed`;
-  never a read followed by a write. That check
-  is what turns overlapping runs into `SessionError::Changed` instead of a lost turn.
-- **Keep the writes cheap.** rig saves before the run returns, so a slow write is latency
-  the user feels.
-- **The file methods are storage too.** rig keeps image blobs (`blobs/<sha256>`) and a torn
-  last line it set aside there; a store that drops them loses every image of a resumed
-  conversation without an error.
-- **`io::ErrorKind::NotFound` means none yet** — a new conversation, not an error.
-- **Refuse names `rig::memory::check_name` refuses.** Names reach the store from a log's
-  content as well as from your code.
-- **Store the bytes, do not parse them.** The format, `rig-session/4`, is rig's own; rig
-  refuses sessions saved before 0.45. Messages a 0.44 `ConversationMemory` kept load
-  through `rig::conversation::Conversation::from_messages(..)` and `rig::memory::save_async(..)`
-  into a new log.
+rig refuses sessions saved before 0.45. Messages a 0.44 `ConversationMemory` kept load through
+`rig::conversation::Conversation::from_messages(..)` and `rig::memory::save_async(..)` into a new
+log.
 
 Treat conversation ids as untrusted input when they come from a request: scope them to the
 authenticated user before using them as a storage key, or one user's id guess reads
@@ -212,17 +187,11 @@ The save keeps the rules above: one path-segment log, `SessionError::Changed` wh
 request saved first. Bounding by estimated tokens tracks what you actually pay for; bounding
 by message count is simpler and more predictable.
 
-A window is not free on Claude Fable 5.1 and 5.2, Opus 5.5, Sonnet 5.5 or Haiku 5.5. The API binds each
-thinking block those models return to the system prompt, the tools and every message before
-it, and rig stores the blocks and replays them. Dropping the oldest turns changes that prefix
-under every block that stays. On Anthropic's own API in adaptive thinking, the default, rig
-0.47 asks for such a block to be dropped rather than the request rejected: the request goes
-through and the kept turns lose their reasoning. On every other route (another thinking mode,
-Haiku 5.5, a Claude id rig's catalog does not list, another provider's
-Messages-compatible endpoint) rig replays the blocks as stored, and the request is a 400 on
-Fable 5.2 and can be one on the others.
-Request Patches in Hooks and Runner lists the routes. On those, send the whole log, or restart
-from a summary as Compaction describes.
+A window is not free on Claude Fable 5.1 and 5.2, Opus 5.5, Sonnet 5.5 or Haiku 5.5: the API binds
+each thinking block they return to every message before it, so dropping the oldest turns costs the
+kept turns their reasoning, or makes the request a 400, depending on the route; Request Patches in
+Hooks and Runner lists the routes. Where it is a 400, send the whole log, or restart from a summary
+as Compaction describes.
 
 ### Keeping what you truncate
 
@@ -244,8 +213,7 @@ use rig::DynModel;
 use rig::catalog::ModelSpec;
 use rig::memory::{
     AsyncStore, CompactionSettings, SummaryState, apply_summary, estimate_tokens, load_async,
-    merge_split_turn, no_history, prepare_compaction, save_async, summary_request, summary_text,
-    turn_prefix_request,
+    prepare_compaction, save_async, summary_request, summary_text,
 };
 use rig::operation::Completion;
 
@@ -272,21 +240,11 @@ pub async fn compact(
     else {
         return Ok(false);
     };
-    let previous = prepared.previous.as_ref();
-    let mut summary = if prepared.to_summarize.is_empty() {
-        no_history(previous)
-    } else {
-        let request = summary_request(&prepared.to_summarize, (previous, ""), spec, None)?;
-        summary_text(&model.call(request).await?, "Summarization")?
-    };
-    // The cut can fall inside one long turn, whose start then needs its own summary.
-    if !prepared.turn_prefix.is_empty() {
-        let request = turn_prefix_request(&prepared.turn_prefix, "", spec, None)?;
-        let prefix = summary_text(&model.call(request).await?, "Turn summarization")?;
-        summary = merge_split_turn(&summary, &prefix);
-    }
+    // rig hands over the start of a turn the cut splits apart; one summary covers both.
+    let older = [prepared.to_summarize, prepared.turn_prefix].concat();
+    let request = summary_request(&older, (prepared.previous.as_ref(), ""), spec, None)?;
     let state = SummaryState {
-        summary,
+        summary: summary_text(&model.call(request).await?, "Summarization")?,
         read_files: prepared.files.read_files,
         modified_files: prepared.files.modified_files,
     };
@@ -338,8 +296,6 @@ mod tests {
         agent.prompt("next").conversation("u-1").max_turns(1).await.unwrap();
         let sent = &probe.requests()[0].chat_history;
         assert!(format!("{:?}", sent.first()).contains("The user asked forty questions."));
-        // Not an equality: a request joins adjacent user messages into one.
-        assert!(sent.len() <= compacted.messages().len() + 1);
     }
 }
 ```

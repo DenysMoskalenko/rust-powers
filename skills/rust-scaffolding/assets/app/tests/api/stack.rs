@@ -1,7 +1,6 @@
 //! The middleware stack, tested through the real router: what the request id
 //! accepts, what a timeout answers, how an unmatched path is counted, and that
 //! an inbound trace is continued rather than replaced.
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "test helpers")]
 
 use std::sync::LazyLock;
 

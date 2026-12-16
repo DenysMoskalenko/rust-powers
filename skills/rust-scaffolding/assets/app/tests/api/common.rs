@@ -3,14 +3,6 @@
     dead_code,
     reason = "which helpers go unused changes as tests are added, so #![expect] would go unfulfilled"
 )]
-// Clippy before 1.100, and any clippy in a workspace member's tests/, still warns
-// on helpers like these.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test helpers"
-)]
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
@@ -240,8 +232,7 @@ pub async fn test_app() -> TestApp {
     .unwrap();
 
     // Outbound calls are pointed at `mock` by whatever base URL the code under
-    // test is given. `no_proxy` keeps them off any proxy, and on macOS it skips
-    // the system proxy lookup, which lists every file beside the test binary.
+    // test is given. `no_proxy` keeps them off any proxy.
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let state = AppState {
         db,

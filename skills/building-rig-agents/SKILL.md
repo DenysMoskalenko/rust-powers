@@ -72,9 +72,6 @@ code needs the `schemars` name in scope. A `schemars` of your own unifies with r
 the same major, 1; another major is a second crate whose `JsonSchema` rig rejects with
 unrelated-looking trait-mismatch errors.
 
-`rig-rmcp` 0.47 depends on `rmcp ^3.9`, so `rmcp = "2"` puts two majors in the graph and its
-`RunningService` will not satisfy `McpConnection::new`.
-
 Quick start: `OpenAI::from_env()`, `Anthropic::from_env()` or `Gemini::from_env()` reads
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`. In the service the key is a setting like every other secret: one more
 sub-struct on `Settings`, and `main` connects the model from it (compiled, with
@@ -185,7 +182,7 @@ rest `Other`.
 | `cannot find 'Client' in 'openai'`, `no method named 'agent'` | rig 0.42 code: clients no longer build agents | `AgentBuilder::new(OpenAI::from_env()?.completion(MODEL))` |
 | `PromptError::MaxTurns` on the first tool-using prompt | the default budget, one model call | `.max_turns(3)`, or `.default_max_turns(n)` on the builder: two for the call and the answer, one spare for a tool error and the correction |
 | History grows but the model still forgets | `history(..)` bypasses conversation memory and does not record the turn | push the user and assistant messages, or use `chat(prompt, &mut history)`, which appends the committed turn — then do not push again |
-| `extract` fails with `OutputSchemaMismatch` | no submit call, or an answer that does not fit `T` | rule out a preamble that discourages tools and an input with nothing to extract; only then try a more capable model |
+| `extract` fails with `OutputSchemaMismatch` or `EmptyResponse` | no submit call (`EmptyResponse` when JSON follows prose or sits in a fence), or an answer that does not fit `T` | rule out a preamble that discourages tools and an input with nothing to extract; only then try a more capable model |
 | `clippy::unused_async` or `unused_async_trait_impl` on a tool or hook | `#[rig::rig_tool]` and the `Tool` / `AgentHook` traits require the `async` signature | `#[expect(clippy::unused_async_trait_impl, reason = "required by the rig trait")]` on a `Tool` or `AgentHook` impl; `clippy::unused_async` on a `#[rig::rig_tool]` function |
 | Mocks ship in the release binary | `test-utils` in `[dependencies]` | move it to `[dev-dependencies]` |
 

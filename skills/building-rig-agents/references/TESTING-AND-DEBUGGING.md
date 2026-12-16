@@ -202,7 +202,7 @@ output against expectations.
 **There is no `rig::evals` module in 0.47.** An experimental one existed in 0.39 behind an
 `experimental` feature and was removed by 0.41: `cargo add rig -F experimental` fails.
 
-Build the same three metrics on top of extractors, which are fully supported. An
+Build metrics on top of extractors, which are fully supported. An
 LLM-as-a-judge is an extractor with a verdict schema:
 
 ```rust

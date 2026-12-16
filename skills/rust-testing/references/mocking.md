@@ -206,8 +206,6 @@ async fn signup_announcement_names_the_user() {
 For a one- or two-method trait a recording fake is shorter than the mockall setup and lets the test assert on what actually happened instead of pre-declaring it:
 
 ```rust,verify,test
-#![allow(clippy::unwrap_used, reason = "test helpers")]
-
 use std::sync::{Arc, Mutex};
 
 trait EmailSender: Send + Sync {

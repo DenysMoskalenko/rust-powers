@@ -9,8 +9,6 @@ Every value that varies per run must be redacted, or the snapshot fails on the n
 ## insta with redactions
 
 ```rust,verify,test
-#![allow(clippy::unwrap_used, reason = "test helpers")]
-
 use axum::http::StatusCode;
 use insta::assert_json_snapshot;
 use serde_json::json;

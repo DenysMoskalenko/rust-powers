@@ -117,8 +117,10 @@ match extractor.extract(text).await {
 
 The extractor fails with the same `StructuredOutputError` as `prompt_typed`, below.
 
-`OutputSchemaMismatch` means no submit-tool call was made, or the answer does not fit the schema
-of `T`; `problems` and `output` say which. An extraction is one model call, so nothing is
+`OutputSchemaMismatch` means the answer does not fit the schema of `T`, a reply with no
+submit-tool call and no JSON included; `problems` and `output` say which. A reply with no submit
+call whose JSON follows prose or sits in a fence passes that check and fails as `EmptyResponse`:
+without a submit call, only a reply that is JSON alone is parsed. An extraction is one model call, so nothing is
 re-asked unless you set `.retries(n)`. Rule out the cheap causes first — a preamble that
 discourages tool use, an input with nothing to extract, a field the schema requires and the
 text lacks — and only then reach for a more capable model.
@@ -153,7 +155,7 @@ let result: SentimentAnalysis = agent
 pub enum StructuredOutputError {
     Prompt(PromptError),                                         // the run failed, a schema mismatch included
     Deserialization { output: String, error: serde_json::Error }, // JSON did not match T
-    EmptyResponse,                                               // nothing to parse
+    EmptyResponse,                                               // nothing to parse; see the extractor
 }
 ```
 

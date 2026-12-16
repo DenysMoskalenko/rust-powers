@@ -21,7 +21,6 @@ snippet that "should work" does not compile.
   - [8. `max_turns` counts every model call](#8-max_turns-counts-every-model-call)
   - [9. Vector stores are features, not separate crates](#9-vector-stores-are-features-not-separate-crates)
   - [10. Builder method names](#10-builder-method-names)
-  - [11. Model ids in examples](#11-model-ids-in-examples)
 - [Also Worth Knowing](#also-worth-knowing)
 - [How to Check Something Yourself](#how-to-check-something-yourself)
 
@@ -56,12 +55,15 @@ the section for the version you are on. The copy shipped with 0.47.2 runs throug
 | `call.provider_request_id` on a `CompletionCall` | `call.identity.provider_request_id` |
 | `ctx.agent_name()` in a hook; `StepEventKind::{CompletionCall, ModelTurnFinished, InvalidToolCall}` | gone |
 | `rig` features `audio`, `image` | gone, always compiled; cargo refuses a manifest naming them |
+| `message::Document` | `message::DocumentContent` |
+| `rig::agent::tool::*` | `rig::tool::*` |
+| `RunId::from_raw`, `RunId::to_raw`, `RunId: FromStr` | gone; `RunId::new`, `Display` and serde stay |
 
 Behavior that changed with no compile error:
 
 - An answer that misses the output schema is re-asked once, then fails as
-  `PromptError::OutputSchemaMismatch`; an extractor's missing submit call is that error too, not
-  `EmptyResponse`.
+  `PromptError::OutputSchemaMismatch`; so is an extractor's missing submit call, unless the
+  reply carries JSON after prose or in a fence, which is still `EmptyResponse`.
 - A 429 whose code names a spent quota or billing limit is no longer `is_retryable()`.
 - A stream silent for five minutes fails as `ProviderError::Stalled`, retryable.
 - A hook whose `observes` answers `false` is no longer called for run-start, run-settled or
@@ -354,12 +356,7 @@ Related: `ToolSet::builder()` no longer exists. Use `ToolSet::default()` plus
 
 ### 7. `rig::evals` does not exist
 
-`Eval`, `EvalOutcome`, `LlmJudgeBuilder`, `LlmScoreMetric`, and `SemanticSimilarityMetric`
-shipped in 0.39 behind an `experimental` feature and were **removed by 0.41**. `rig` 0.47 has no `experimental`
-feature and no `evals` module — `cargo add rig -F experimental` fails.
-
-Build judges and scorers on extractors instead; see
-Testing and Debugging.
+Removed by 0.41, together with the `experimental` feature; see Testing and Debugging.
 
 ### 8. `max_turns` counts every model call
 
@@ -387,11 +384,6 @@ The companion crates still exist and still work; the feature is usually simpler.
 | `AgentBuilder::conversation_id(..)` | `AgentBuilder::conversation(..)` |
 | `tool_extensions(..)` | `tool_context(..)` on the `AgentRunner`, not on `AgentBuilder` |
 | `with_history(..)` on a prompt request | `history(..)` |
-
-### 11. Model ids in examples
-
-A model id is just a string: verify it against your provider's current catalog rather than
-copying it from a sample. Model names age faster than APIs.
 
 ## Also Worth Knowing
 

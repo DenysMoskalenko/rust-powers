@@ -38,13 +38,20 @@ neither `AppState` nor `test_app()`. Only a handler that publishes needs them in
 A `MessagingSettings { url: String }` section beside the existing ones, read as
 `APP__MESSAGING__URL`. Credentials never go in the URL: async-nats ignores `token@` and `user:pass@`
 there and connects without them, so the server answers `AuthorizationViolation`. A server with auth
-gets a second setting, such as `token: Option<SecretString>`, that `connect` below passes to
-`ConnectOptions::token(..)`.
+gets a second setting, such as `token: Option<SecretString>`. `connect` below takes only the
+URL, so add the `ConnectOptions::token(..)` call there.
 
 A server that requires TLS, by a `tls://` URL or in its own greeting, needs a rustls provider
-installed in `main`; the caching reference of `rust-redis` has the call. Without one the connection
-panics in a background task: `connect()` still returns `Ok`, the client stays `Pending` and every
-call on it fails.
+installed first in `main`:
+
+```rust
+// `Err` means one is already installed.
+let _ = async_nats::rustls::crypto::aws_lc_rs::default_provider().install_default();
+```
+
+Without it the connection panics in a background task: `connect()` still returns `Ok`, the client
+stays `Pending` and every call on it fails. The module is there because reqwest turns on rustls's
+`aws-lc-rs` feature; without reqwest, turn on async-nats's own.
 
 Local default `nats://localhost:4222`; the compose service (`nats:2.15-alpine`
 with `-js`) and the CI `services:` entry are in `rust-tooling`'s optional-services block.

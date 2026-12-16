@@ -68,7 +68,7 @@ def allow_prefix(code: str) -> str:
 
 # Crates STACK.md keeps commented out as "add when needed"; snippets may use any of them.
 ADD_WHEN_NEEDED = [
-    'rig = { version = "0.47", features = ["memory", "rmcp", "test-utils"] }',
+    'rig = { version = "0.47", features = ["memory", "postgres", "rmcp", "test-utils"] }',
     'rmcp = { version = "3", features = ["client", "macros", "transport-streamable-http-client-reqwest"] }',
     'deadpool-redis = "0.23.1"',
     'rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }',

@@ -95,9 +95,6 @@ hostile; escalation belongs at the call site, with `-D warnings`. Lint groups ne
 individual lines below them win. A member without `[lints] workspace = true`, the root package included,
 inherits nothing, and `cargo clippy --workspace` then passes it unlinted.
 
-`allow-unwrap-in-tests` in `clippy.toml` covers `#[test]` functions, `#[cfg(test)]` modules and, since clippy
-1.100, the root package's `tests/`; what a helper elsewhere needs is `rust-testing`'s call.
-
 `rustfmt.toml` carries stable options only. `imports_granularity` and `group_imports` are nightly-only: on
 stable rustfmt warns once and ignores them, leaving the repository unformatted in exactly the way that was
 configured.

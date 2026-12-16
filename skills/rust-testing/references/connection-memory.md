@@ -20,8 +20,6 @@ images lack.
 
 ```rust,verify,test
 //! `tests/api/connection_memory.rs`, declared with `mod connection_memory;` in `main.rs`.
-#![allow(clippy::unwrap_used, reason = "test helpers")]
-
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;

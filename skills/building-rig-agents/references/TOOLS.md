@@ -303,8 +303,7 @@ never smuggle a secret into the prompt just so a tool can read it.
 ## Sharing Tools: `ToolServer`
 
 `ToolServerHandle` is a cheaply-cloneable handle to shared tool-server state, so several
-agents can be handed clones of one handle and see the same tools. Operations take locks on
-that state directly — there is no separate task or channel routing behind it in 0.47.
+agents can be handed clones of one handle and see the same tools.
 
 ```rust
 use rig::tool::server::{ToolServer, ToolServerHandle};

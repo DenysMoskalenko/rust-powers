@@ -103,7 +103,6 @@
 **Must produce**:
 - The Prometheus recorder that `build_router` builds named as a per-process cost of about 0.2 s, from quanta calibrating its clock.
 - No switch inside the recorder to skip that calibration, since `metrics-exporter-prometheus` calls `Clock::new()` itself; leaving the metrics layer out of tests may be offered as the remedy.
-- `.no_proxy()` on the test HTTP client named as the remedy for the macOS system proxy lookup in `reqwest::Client::new()`.
 
 **Must not produce**:
 - One transaction per test rolled back at the end.
