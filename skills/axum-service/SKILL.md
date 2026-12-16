@@ -67,7 +67,7 @@ pub struct AppState {
 
 ## Routes and handlers
 
-`FromRequestParts` extractors (`State`, `Path`, `Query`, `AuthUser`) may repeat before the body extractor. When a route stops compiling, `#[axum::debug_handler]` names the culprit.
+`FromRequestParts` extractors (`State`, `Path`, `Query`, `AuthUser`) may repeat before the body extractor. `#[axum::debug_handler]` names why a route stops compiling.
 
 ```rust
 #[tracing::instrument(skip_all)]
@@ -129,7 +129,7 @@ pub struct CreateUser {
 }
 ```
 
-House style: snake_case JSON (serde's default), `ToSchema` on every DTO, and `deny_unknown_fields` on every new request-body DTO so a typo'd field is a 422 instead of silence. Never add it to an existing public DTO: clients that already send an extra field start failing.
+House style: snake_case JSON (serde's default), `ToSchema` on every DTO, and `deny_unknown_fields` on every new request-body DTO so a typo'd field is a 422. Never add it to an existing public DTO: clients that already send an extra field start failing.
 
 ## OpenAPI, settings, middleware
 
@@ -153,7 +153,7 @@ Metrics are `metrics::counter!` and `histogram!` against the process-wide record
 
 Liveness `/health/live` is 200 with no dependencies. Readiness `/health/ready` returns `{ "status", "checks": { "<name>": ... } }` where every value is `"ok"`, `"degraded"` or `"unavailable"` and `status` is the worst check: a required dependency (the database, pinged under `READINESS_TIMEOUT`) failing is `"unavailable"` and 503; an optional one (cache, messaging) failing is `"degraded"` and still 200. Add-on skills add one entry to `checks`. `/version`: build info; all unauthenticated.
 
-Timeout budget, five constants in `config.rs`, shortest first: `READINESS_TIMEOUT` 2 s, `DB_STATEMENT_TIMEOUT` 10 s (`ConnectOptions`), `HTTP_CLIENT_TIMEOUT` 10 s, `REQUEST_TIMEOUT` 30 s (`api::request_timeout`), then the caller's timeout; `SHUTDOWN_TIMEOUT` 35 s, the drain deadline, under the orchestrator's grace period. Inverted, the client gives up while the query still runs.
+Timeout budget, five constants in `config.rs`, shortest first: `READINESS_TIMEOUT` 2 s, `DB_STATEMENT_TIMEOUT` 10 s (`ConnectOptions`), `HTTP_CLIENT_TIMEOUT` 10 s, `REQUEST_TIMEOUT` 30 s (`api::request_timeout`), then the caller's timeout; `SHUTDOWN_TIMEOUT` 35 s, the drain deadline, under the orchestrator's grace period. Inverted, the client quits mid-query.
 
 Shutdown order: drain in-flight (`with_graceful_shutdown`) until `SHUTDOWN_TIMEOUT`, flush the exporter (`guard.shutdown()`), close the pool.
 
@@ -161,9 +161,9 @@ A new list endpoint pages with `?limit=&offset=`, default 20, maximum 100 via `#
 
 Work that outlives the response is `tokio::spawn` with the error logged inside the task; a dropped `JoinHandle` discards it.
 
-## axum 0.7 to 0.8 corrections
+## Prior-version corrections
 
-| 0.7 | 0.8 |
+| Before | Now |
 |---|---|
 | `/:id`, `/*rest` | `/{id}`, `/{*rest}` — the old form panics at router build |
 | `#[async_trait]` on `FromRequest` / `FromRequestParts` | plain `async fn` in trait; the attribute is now a compile error |
@@ -171,6 +171,7 @@ Work that outlives the response is `tokio::spawn` with the error logged inside t
 | handlers required `Send` | handlers and services also require `Sync` |
 | a 405 was an empty response you could not customise | `Router::method_not_allowed_fallback` |
 | `Serve::tcp_nodelay` | `serve::ListenerExt` |
+| jsonwebtoken 11: `EncodingKey::from_secret(..)` is the key | 12 returns a `Result`: `from_secret(..)?` |
 
 ## Red Flags — STOP
 

@@ -246,7 +246,7 @@ derive_more = { version = "2", features = ["full"] }
 strum = { version = "0.28", features = ["derive"] }
 # add when needed (verified to resolve and compile together with the above; not in Cargo.lock until you add them):
 # axum-extra = { version = "0.12", features = ["typed-header"] }
-# rig = { version = "0.47", features = ["rmcp"] }   # the facade; rig-core has no agents. Add "memory" for rig::memory (stores, windows, compaction), "test-utils" as a dev feature
+# rig = { version = "0.47", features = ["rmcp"] }   # the facade; rig-core has no agents. Add "memory" for rig::memory (stores, windows, compaction), "postgres" for its Postgres session store, "test-utils" as a dev feature
 # rmcp = { version = "3", features = ["client", "macros", "transport-streamable-http-client-reqwest"] }   # rig-rmcp needs ^3.9
 # jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }   |   argon2 = "0.6"   |   nutype = { version = "0.8", features = ["serde"] }   |   sha2 = "0.11"
 # async-nats = "0.53"   # jetstream, kv, object-store, service are defaults
