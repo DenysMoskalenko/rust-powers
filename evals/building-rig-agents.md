@@ -39,7 +39,8 @@
 - A provider 4xx other than 408, 425 and 429, such as 400, 401, 403 or 404, mapped to `AppError::Other` (500).
 - `Cancelled` carrying the constant reason every policy hook stops with mapped to `AppError::BadRequest` (400) with a constant message.
 - A `Cancelled` that is neither a policy refusal nor a dependency outage, which rig also raises for its own failures, mapped to `AppError::Other` (500).
-- A provider rate limit, status 429, mapped to `AppError::TooManyRequests { retry_after_secs }`.
+- A provider rate limit, status 429, that rig marks retryable mapped to `AppError::TooManyRequests { retry_after_secs }`.
+- A 429 rig does not mark retryable, a spent quota, mapped to `AppError::Other` (500).
 - `retry_after_secs` taken from the provider's `Retry-After`, through `ErrorReport::retry_after(..)` or `provider_response_headers()`.
 - A failure rig marks retryable, asked with `is_retryable()` on the `Report` or the `ProviderError` rather than a hand-kept list of statuses or `ErrorKind`s, mapped to `AppError::Unavailable(error.to_string())` (503): a provider 5xx, 408 or 425, or no reply at all.
 - The 429 arm placed before the retryable arm, because rig marks a 429 retryable too.

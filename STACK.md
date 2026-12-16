@@ -1,6 +1,6 @@
 # Rust web stack
 
-One pick per concern. Decided 10 November 2026.
+One pick per concern. Decided 16 December 2026.
 
 Toolchain: Rust 1.100, edition 2024, resolver 3. python-powers is the sibling project this
 repository mirrors for Python services.
@@ -418,8 +418,8 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 unmaintained = "workspace"   # a scope, not a level: all | workspace | transitive | none
 unsound = "all"
 yanked = "deny"
-# An advisory is only ever waived here, with its RUSTSEC id and a reason, so the
-# waiver stays reviewable.
+# An advisory is only ever waived here, with its RUSTSEC id and a reason, so
+# the waiver stays reviewable.
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, not vulnerable; jiff replaces it once a sea-orm release supports jiff 1" },
 ]

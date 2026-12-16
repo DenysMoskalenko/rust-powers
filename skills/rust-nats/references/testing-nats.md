@@ -65,13 +65,6 @@ In a real suite the harness lives in `tests/api/common.rs` and each test module 
 `use crate::common;`. It is shown inline so the file is complete.
 
 ```rust,verify,test
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test helpers"
-)]
-
 use std::time::Duration;
 
 use async_nats::RequestErrorKind;

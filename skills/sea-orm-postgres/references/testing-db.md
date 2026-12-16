@@ -89,13 +89,6 @@ builds `AppState` around the connection; it is split out here so the database pa
 its own.
 
 ```rust,verify,test
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test helpers"
-)]
-
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 

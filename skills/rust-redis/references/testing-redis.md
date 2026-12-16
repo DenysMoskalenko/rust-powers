@@ -67,13 +67,6 @@ In a real suite the fixture lives in `tests/api/common.rs` and each test module 
 `use crate::common;`. It is shown inline here so the file is complete.
 
 ```rust,verify,test
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test helpers"
-)]
-
 use std::time::{Duration, Instant};
 
 use redis::{

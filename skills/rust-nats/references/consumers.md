@@ -320,7 +320,7 @@ goes through it. The copy carries:
   stream's `duplicate_window`;
 - the origin, which the copy's subject alone does not give: `Dlq-Stream`, `Dlq-Consumer` and
   `Dlq-Sequence` from `message.info()`, and `Dlq-Reason`, in which
-  `HeaderMap::insert` turns each line break into a space.
+  `HeaderMap::insert` turns each line break into a space since async-nats 0.53; 0.50 panics on one.
 
 ```rust,verify
 //! The dead-letter stream: poison copies plus the max-deliveries advisory.
