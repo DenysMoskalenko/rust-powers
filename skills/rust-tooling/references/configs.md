@@ -431,8 +431,8 @@ Cargo has no script section, so the Makefile is the task runner and the single e
 test cov: export TEST_RUN := $(shell date +%s)_$(shell echo $$$$)
 TEST_PG := rust-powers-test-postgres
 # $(call drop_test_dbs,CONDITION): drops the reused test container's databases that
-# meet CONDITION. With TEST_DATABASE_URL instead, the server is left alone.
-drop_test_dbs = if docker ps -q --filter name='^$(TEST_PG)$$' 2>/dev/null | grep -q .; then \
+# meet CONDITION. With TEST_DATABASE_URL set, nothing is dropped anywhere.
+drop_test_dbs = if [ -z "$$TEST_DATABASE_URL" ] && docker ps -q --filter name='^$(TEST_PG)$$' 2>/dev/null | grep -q .; then \
 	docker exec $(TEST_PG) psql -U postgres -tAc "SELECT format('DROP DATABASE %I WITH (FORCE);', datname) \
 	FROM pg_database WHERE datname LIKE 'test\_%' AND $(1)" | docker exec -i $(TEST_PG) psql -qU postgres; fi
 # A database's directory is as old as the database.

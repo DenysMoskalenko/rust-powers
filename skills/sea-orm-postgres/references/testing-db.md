@@ -365,8 +365,8 @@ A test database is about 8 MB, `template1` plus the schema, so a suite of a thou
 
 `TEST_RUN` reaches only those two targets, and each run drops only its own databases, so two
 worktrees or two services sharing `rust-powers-test-postgres` can run at once. With
-`TEST_DATABASE_URL` the Makefile leaves the server alone: a CI service container is thrown away with
-the job, and a long-lived server takes the same query by hand. Teardown inside each test is the
+`TEST_DATABASE_URL` set the Makefile drops nothing, on that server or in the container: a CI service
+container is thrown away with the job, and a long-lived server takes the same query by hand. Teardown inside each test is the
 wrong place: it would run before an assertion failure has been read. `docker rm -fv
 rust-powers-test-postgres` resets everything; without `-v` the databases stay on disk in an orphaned
 volume. Run it after changing `with_tag` too: reuse matches the container's name, never its image, so
