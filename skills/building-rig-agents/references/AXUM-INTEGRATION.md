@@ -3,7 +3,7 @@
 Read this file when a Rig agent has to live inside an axum service: held in state, called
 from a handler, streamed to a browser, tested offline, and traced.
 
-Verified against `rig` 0.45.0, axum 0.8, axum-test 21. The agent adds one sub-struct to
+Verified against `rig` 0.47.2, axum 0.8, axum-test 21. The agent adds one sub-struct to
 `Settings`, one field to `AppState`, one module, two routes inside the middleware stack and one
 parameter to `test_app()`; `error.rs` is not touched. This
 file shows those deltas and names what stays as it is. For routes, extractors, the error
@@ -68,7 +68,7 @@ pub enum Provider {
     Gemini,
 }
 
-/// For a Claude id rig's catalog does not list: rig 0.45 fails every prompt to one
+/// For a Claude id rig's catalog does not list: rig 0.47 fails every prompt to one
 /// until `max_tokens` is set, and thinking counts toward it. A listed id keeps rig's
 /// default, the model's published output limit; a lower cap cuts replies short.
 const UNLISTED_MAX_TOKENS: u64 = 32_000;
@@ -160,9 +160,9 @@ the handler calls it with `.map_err(agent_error)?`. The first row that matches w
 |---|---|---|---|
 | `Cancelled` with the reason `DECLINED` (a policy hook's `Stop`) | `BadRequest("the assistant declined this request")` | 400 | that constant |
 | `Cancelled` with the reason `UNAVAILABLE` (a policy hook whose own dependency is down) or starting `failed to retrieve dynamic context` (a vector store that is down) | `Unavailable(error.to_string())` | 503 | `"service unavailable"` |
-| provider answered 429 (`provider_response_status()`) | `TooManyRequests { retry_after_secs }` | 429 | `"too many requests"` + `Retry-After` |
+| a provider 429 that rig marks retryable | `TooManyRequests { retry_after_secs }` | 429 | `"too many requests"` + `Retry-After` |
 | a `Report` or `Provider` failure rig marks retryable (`is_retryable()`): no reply at all, a reply cut short, a provider 408, 425 or 5xx, an in-band transient code such as `overloaded_error` | `Unavailable(error.to_string())` | 503 | `"service unavailable"` |
-| anything else: `MaxTurns`, `UnknownToolCall`, any other `Cancelled`, `Provider(ProviderError::Response(..))`, a `Report` rig raised itself, any other provider 4xx | `Other(anyhow::Error::from(error))` | 500 | `"internal server error"` |
+| anything else: `MaxTurns`, `UnknownToolCall`, any other `Cancelled`, `Provider(ProviderError::Response(..))`, a `Report` rig raised itself, a 429 for a spent quota, any other provider 4xx | `Other(anyhow::Error::from(error))` | 500 | `"internal server error"` |
 
 `DECLINED` and `UNAVAILABLE` are two `const` reasons of this service, defined in the chat module
 below. `Memory`, which only an agent built with `.memory(..)` raises, has its own handling
@@ -174,9 +174,10 @@ for its own failures too (a lost prompt, a driver protocol violation, a tool rou
 results), and those are faults. A dependency that is down stays a 503 even when it ends the run
 through `Cancelled`: a hook whose own check failed stops with `UNAVAILABLE`, and rig's
 `dynamic_context` says only in its message that the vector store failed. The 429 is surfaced as
-a 429, with the provider's `Retry-After` when it sends one, so clients back off instead of
-retrying into the same limit; it is matched before the retryable row, because rig marks a 429
-retryable too.
+a 429, with the wait the provider asked for when it names one, so clients back off instead of
+retrying into the same limit; it is matched before the retryable row, because rig marks a rate
+limit retryable too. A spent quota or billing limit is a 429 as well, but rig does not mark it
+retryable: waiting does not help the client, so it is a 500 that shows up in your error log.
 
 The 503 row does not keep a list of its own: rig classifies every provider failure once, and
 `is_retryable()` is that verdict, read from the `Report` or from the `ProviderError`. It is true
@@ -216,17 +217,18 @@ on a paid endpoint — rejects an oversized prompt before any model call happens
 //! `api/chat.rs` — the two agent routes and the wiring they need.
 use std::convert::Infallible;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use axum::Json;
 use axum::Router;
 use axum::extract::State;
-use axum::http::{StatusCode, header};
+use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::post;
 use futures::{Stream, StreamExt as _};
 use rig::agent::{Agent, MultiTurnStreamItem, PromptResponse};
 use rig::completion::{FinishReason, PromptError};
+use rig::error::ErrorReport;
 use rig::streaming::{Item, StreamEvent};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -292,39 +294,40 @@ fn agent_error(error: PromptError) -> AppError {
         {
             AppError::Unavailable(error.to_string())
         }
-        // A provider 429 is a 429 here too, so clients back off instead of retrying.
-        // Before the next arm: rig marks a 429 retryable as well.
-        _ if error.provider_response_status() == Some(StatusCode::TOO_MANY_REQUESTS) => {
-            let retry_after_secs = error
-                .provider_response_headers()
-                .and_then(|headers| headers.get(header::RETRY_AFTER))
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.parse().ok());
-            AppError::TooManyRequests { retry_after_secs }
-        }
-        // The provider is down or broken and the same request may succeed later. The
-        // message is logged, never sent: it can carry prompt text, internal URLs
-        // and account ids.
-        _ if is_retryable(&error) => AppError::Unavailable(error.to_string()),
-        // Everything else fails the same way again, so a 503 would invite clients
-        // to retry what can never succeed: out of turns, a tool the model invented,
-        // a run rig cancelled itself, a filtered or failed turn, a request rig could
-        // not build, a hook that refused the completion, a revoked key, an unknown
-        // model id. `Other` is 500, logged with its cause chain, answered with a
-        // constant.
-        _ => AppError::Other(anyhow::Error::from(error)),
+        _ => match retryable(&error) {
+            // A provider rate limit is a 429 here too, so clients back off instead of
+            // retrying.
+            Some(report) if report.http_status == Some(429) => AppError::TooManyRequests {
+                retry_after_secs: report
+                    .retry_after(SystemTime::now())
+                    .map(|wait| wait.as_secs() + u64::from(wait.subsec_nanos() > 0)),
+            },
+            // The provider is down or broken and the same request may succeed later. The
+            // message is logged, never sent: it can carry prompt text, internal URLs
+            // and account ids.
+            Some(_) => AppError::Unavailable(error.to_string()),
+            // Everything else fails the same way again, so a 503 would invite clients
+            // to retry what can never succeed: out of turns, a tool the model invented,
+            // a run rig cancelled itself, a filtered or failed turn, a request rig could
+            // not build, a hook that refused the completion, a revoked key, a spent
+            // quota, an unknown model id. `Other` is 500, logged with its cause chain,
+            // answered with a constant.
+            None => AppError::Other(anyhow::Error::from(error)),
+        },
     }
 }
 
-/// rig's own verdict that the same request may succeed later: no reply at all, a
-/// reply cut short, a provider 408, 425, 429 or 5xx, or an in-band error envelope
-/// with a transient code. rig sets it once, when it classifies the failure.
-fn is_retryable(error: &PromptError) -> bool {
-    match error {
-        PromptError::Report(report) => report.is_retryable(),
-        PromptError::Provider(provider) => provider.is_retryable(),
-        _ => false,
-    }
+/// The failure's report when rig's own verdict is that the same request may succeed
+/// later: no reply at all, a reply cut short, a provider 408, 425, 429 or 5xx, or an
+/// in-band error envelope with a transient code. rig sets it once, when it
+/// classifies the failure.
+fn retryable(error: &PromptError) -> Option<ErrorReport> {
+    let report = match error {
+        PromptError::Report(report) => report.clone(),
+        PromptError::Provider(provider) => provider.report(),
+        _ => return None,
+    };
+    report.is_retryable().then_some(report)
 }
 
 /// rig returns a reply the output-token limit cut short as a success, so this line
@@ -373,8 +376,8 @@ pub async fn chat_stream(
     Ok(Sse::new(sse_events(run)).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
 }
 
-/// The run as SSE events. Rig does not bound a completion and the request timeout
-/// stops at the response head, so every item must arrive within
+/// The run as SSE events. Rig ends only a provider stream silent for five minutes and
+/// the request timeout stops at the response head, so every item must arrive within
 /// `STREAM_IDLE_TIMEOUT`. `Timeout` yields one `Elapsed` and then waits on the run
 /// again, so the state turns `None` after the last frame: the next poll ends the
 /// stream without touching the run, which drops it and the provider call.
@@ -583,6 +586,18 @@ mod tests {
         response.assert_status(StatusCode::TOO_MANY_REQUESTS);
     }
 
+    #[tokio::test]
+    async fn a_spent_quota_is_a_500_although_the_provider_says_429() {
+        let body = r#"{"error":{"code":"insufficient_quota","message":"no credit"}}"#;
+        let server = server(MockCompletionModel::from_turns([
+            MockTurn::provider_response_error(StatusCode::TOO_MANY_REQUESTS, body, "req-1"),
+        ]));
+
+        let response = server.post("/chat").json(&json!({ "message": "hi" })).await;
+
+        response.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
     /// A policy hook that declines every request before the model is called.
     struct DeclineAll;
 
@@ -780,7 +795,7 @@ pub fn router() -> OpenApiRouter<AppState> {
 }
 ```
 
-Rig does not bound a completion. On `/chat` the scaffold's `api::request_timeout` middleware
+Rig does not bound a completion, only a provider stream silent for five minutes. On `/chat` the scaffold's `api::request_timeout` middleware
 does: past `REQUEST_TIMEOUT` it drops the run, and the provider call with it, and answers
 `AppError::Unavailable`, a 503 in `ErrorBody`. A run that cannot fit that budget, with its
 tool calls and its thinking, belongs on the stream route. On `/chat/stream` the middleware
@@ -822,7 +837,7 @@ with it. `max_turns` bounds how many model calls one run makes.
       }
       // With no conversation the run would save to the one log named after
       // the agent, which every caller shares.
-      None => request.without_memory(),
+      None => request.history(Vec::<Message>::new()),
   };
   ```
 

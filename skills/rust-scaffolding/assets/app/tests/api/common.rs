@@ -3,8 +3,8 @@
     dead_code,
     reason = "which helpers go unused changes as tests are added, so #![expect] would go unfulfilled"
 )]
-// `clippy.toml`'s allow-unwrap-in-tests covers the body of a `#[test]` function
-// only. Helpers like these still warn without an explicit allow.
+// Clippy before 1.100, and any clippy in a workspace member's tests/, still warns
+// on helpers like these.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -53,7 +53,8 @@ static ADMIN_URL: LazyLock<OnceCell<String>> = LazyLock::new(OnceCell::new);
 /// path; the fallback container is named and reused so repeated runs share it.
 /// A reused container is never cleaned up, and a stopped one is started again
 /// on reuse. If a run still hangs at startup, Postgres inside it cannot start:
-/// `docker rm -f rust-powers-test-postgres`.
+/// `docker rm -fv rust-powers-test-postgres`, and after changing the tag too: reuse
+/// matches the name, never the image.
 async fn admin_url() -> &'static str {
     ADMIN_URL
         .get_or_init(|| async {
@@ -84,7 +85,7 @@ async fn start_reusable_postgres() -> ContainerAsync<Postgres> {
     loop {
         let attempt = Postgres::default()
             // The module default is 11-alpine.
-            .with_tag("18-alpine")
+            .with_tag("19-alpine")
             // The Makefile's TEST_PG: `make test` drops test databases by this name.
             .with_container_name("rust-powers-test-postgres")
             .with_reuse(ReuseDirective::Always)
@@ -143,9 +144,7 @@ fn run_id() -> &'static str {
 /// databases of a run that passed.
 async fn create_database(admin: &DatabaseConnection, template: Option<&str>) -> String {
     let db_name = format!("test_{}_{}", run_id(), Uuid::now_v7().simple());
-    let template = template
-        .map(|t| format!(r#" TEMPLATE "{t}""#))
-        .unwrap_or_default();
+    let template = template.map_or_default(|t| format!(r#" TEMPLATE "{t}""#));
     admin
         .execute_unprepared(&format!(r#"CREATE DATABASE "{db_name}"{template}"#))
         .await

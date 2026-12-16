@@ -167,7 +167,7 @@ different skills can check side by side: give each its own directory outside the
 the same `CARGO_TARGET_DIR`. The script deletes a directory only if it generated it.
 
 The database-backed tests need either a running Docker daemon - testcontainers starts
-Postgres 18-alpine - or `TEST_DATABASE_URL` pointing at a Postgres where the test user may
+Postgres 19-alpine - or `TEST_DATABASE_URL` pointing at a Postgres where the test user may
 create databases. Without one of those, use `--skip-tests` and say so in your report.
 
 `verify/` is generated and gitignored. Never edit it; edit the markdown and re-run. The

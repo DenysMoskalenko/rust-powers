@@ -2,13 +2,13 @@
 name: rust-tooling
 description: "Use when changing or debugging an existing Rust service's tooling — rust-toolchain.toml, cargo add, upgrading one dependency, lockfile, min-publish-age or a version too new, workspace lints table or a member clippy skips, clippy.toml, rustfmt.toml, nextest, llvm-cov, the coverage gate, cargo-deny, cargo-machete, bacon, prek or pre-commit hooks, Makefile, a Dockerfile rebuilding every dependency, docker-compose, CI recompiling, target/ size, unknown lint warnings. Not for a new repository (rust-scaffolding), one clippy finding (rust-code-style), or what coverage measures (rust-testing)."
 metadata:
-  version: "0.6.1"
+  version: "0.7.0"
 ---
 
 # Rust Tooling
 
-Assumes Rust 1.99.1 edition 2024 with resolver 3, cargo-nextest 0.9, cargo-llvm-cov 0.9, cargo-deny 0.20,
-cargo-machete 0.9, bacon 3.26, prek 0.5.
+Assumes Rust 1.100.1 edition 2024 with resolver 3, cargo-nextest 0.9, cargo-llvm-cov 0.9, cargo-deny 0.22,
+cargo-machete 0.10, bacon 3.26, prek 0.6.
 
 Names such as `AppError`, `test_app()`, `Valid<T>` and the Makefile targets come from the rust-scaffolding template. In a project built differently, use its own types, helpers and tooling, map outcomes onto its nearest existing error variant, and say so when none fits instead of adding one. Apply these rules to new code; when editing existing code, keep its public contract and tuned configuration and report differences instead of rewriting, unless asked. If `Cargo.lock` pins another major or minor version than the line above, follow the project and say which rules may not apply.
 
@@ -55,9 +55,9 @@ Names such as `AppError`, `test_app()`, `Valid<T>` and the Makefile targets come
 `rust-toolchain.toml` pins the channel and the components; rustup honours it for every cargo command inside
 the repository and installs that channel, components included, on first use — so no CI step restates the list.
 
-The channel is patch-exact (`1.99.1`) because the cargo-chef image tag names a full version and rustup matches
-toolchain names literally: a `"1.99"` channel is a second toolchain, downloaded in every Docker stage.
-`rust-version` in `Cargo.toml` stays `"1.99"`: it is the MSRV, and the edition 2024 resolver prefers dependency
+The channel is patch-exact (`1.100.1`) because the cargo-chef image tag names a full version and rustup matches
+toolchain names literally: a `"1.100"` channel is a second toolchain, downloaded in every Docker stage.
+`rust-version` in `Cargo.toml` stays `"1.100"`: it is the MSRV, and the edition 2024 resolver prefers dependency
 versions that build on it, so an MSRV set too low silently holds dependencies back; the lock step prints
 `(available: vX, requires Rust Y)` and moves on.
 
@@ -83,9 +83,9 @@ To bump one crate safely:
 `cargo update` with no argument moves everything within semver — do that deliberately, never inside another
 change. `--precise <version>` pins one crate exactly, the escape hatch when a release is broken.
 
-The template's `.cargo/config.toml` rejects versions under five days old (cargo 1.100+; 1.99 warns and ignores
-it): `--precise` fails on one, and a plain `cargo update` downgrades one already locked. Take a younger advisory
-fix with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate> --precise <fixed>`, after
+The template's `.cargo/config.toml` rejects versions under five days old: `--precise` fails on one, and a
+plain `cargo update` downgrades one already locked. Take a younger advisory fix with
+`CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate> --precise <fixed>`, after
 `--dry-run` shows nothing else new.
 
 ## Lints
@@ -95,14 +95,14 @@ hostile; escalation belongs at the call site, with `-D warnings`. Lint groups ne
 individual lines below them win. A member without `[lints] workspace = true`, the root package included,
 inherits nothing, and `cargo clippy --workspace` then passes it unlinted.
 
-`allow-unwrap-in-tests` in `clippy.toml` covers only the body of a function carrying `#[test]` or
-`#[tokio::test]`; what a helper outside one needs is `rust-testing`'s call.
+`allow-unwrap-in-tests` in `clippy.toml` covers `#[test]` functions, `#[cfg(test)]` modules and, since clippy
+1.100, the root package's `tests/`; what a helper elsewhere needs is `rust-testing`'s call.
 
 `rustfmt.toml` carries stable options only. `imports_granularity` and `group_imports` are nightly-only: on
 stable rustfmt warns once and ignores them, leaving the repository unformatted in exactly the way that was
 configured.
 
-Both tables verbatim are in `references/configs.md`; why a lint is on is `rust-code-style`'s.
+The tables verbatim are in `references/configs.md`; why a lint is on is `rust-code-style`'s.
 
 ## Installing the cargo tools
 
@@ -167,13 +167,13 @@ tests, the coverage gate and the docs job: run `make test` and `make cov` as wel
 | deny: `error[unlicensed]` on your own crate | `publish = false` missing, or `[licenses.private] ignore` is not `true` (init writes `false`) | Both are needed: `publish = false` in the service and `migration/` `[package]` tables, and `[licenses.private] ignore = true` in `deny.toml`. |
 | deny: `warning[license-not-encountered]` | an `allow` id no crate in the tree uses | Remove the id; the template lists only ids the stack meets. |
 | deny: licenses FAILED on a dependency | its SPDX id is not in `allow` | Confirm the licence is acceptable, then add the id with a comment naming the crate. |
-| deny: advisories FAILED, `unmaintained` | scope `"all"` reaches transitive crates you do not control | Narrow to `"workspace"`, or add the RUSTSEC id to `[advisories] ignore` with a reason. |
-| deny: parse error, unknown key | 0.20 removed several `[licenses]` keys | Delete the key. `[[licenses.exceptions]]` has no `reason` field either. |
+| deny: advisories FAILED, `unmaintained` | scope `"all"` reaches transitive crates you do not control; on `"workspace"`, a direct dependency was abandoned | Narrow to `"workspace"`, or add the RUSTSEC id to `[advisories] ignore` with a reason; the template waives chrono this way. |
+| deny: parse error, unknown key | 0.16 removed several `[licenses]` keys | Delete the key. `[[licenses.exceptions]]` has no `reason` field either. |
 | deny prints a tree of duplicate versions | ~25 duplicates are normal here; the verdict is the last line | Keep `multiple-versions = "warn"`; inspect with `cargo tree -d` before skipping anything. |
 | machete flags a crate that is used | reachable only through a feature or a macro | Exempt it in `[package.metadata.cargo-machete]` with a comment. |
 | A panicking handler answers a 500 with `"error":"internal server error"` and logs `handler panicked` | the scaffold's `CatchPanicLayer` (tower-http feature `catch-panic`) caught a bug; without it the connection task dies with no response | Fix the panic; `[lints]` warns on `panic!`, `unwrap` and `expect` for this reason. |
 | Coverage gate fails with `TOTAL 0` | the ignore regex excluded every file | Narrow the regex; with no lines left the gate cannot pass. |
 | `cargo test --doc`: no library targets | binary-only crate | The service keeps `src/lib.rs`; drop the step otherwise. |
 | CI compiles every dependency again although the cache restored | `RUSTFLAGS` set on some cargo commands only: each value is its own artifact set, and changing it changes the rust-cache key | Pass `-D warnings` to clippy instead. See `references/ci.md`. |
-| Docker rebuilds all dependencies every time | the chef image tag and `rust-toolchain.toml` name different toolchains | Make the tag match the channel, patch version included (`latest-rust-1.99.1` and `1.99.1`). |
+| Docker rebuilds all dependencies every time | the chef image tag and `rust-toolchain.toml` name different toolchains | Make the tag match the channel, patch version included (`latest-rust-1.100.1` and `1.100.1`). |
 | rustfmt: unstable features are nightly-only | a nightly-only key in `rustfmt.toml` | Remove it; that key is doing nothing. |

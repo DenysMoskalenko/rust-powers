@@ -113,14 +113,27 @@ manager still reconnects on the next command after the server returns (measured 
 a request is `connect_timeout + response_timeout`, and that is the number to keep inside the
 request budget.
 
+`rediss://` panics on the first connect with `Could not automatically determine the process-level
+CryptoProvider`: reqwest compiles rustls with `aws-lc-rs`, sqlx with `ring`, and redis-rs asks
+rustls for a default that nothing has installed. Run `cargo add rustls --no-default-features -F
+aws-lc-rs,std` and call this first in `main`:
+
+```rust,verify
+/// One TLS backend for every client that asks rustls for the process default.
+pub fn install_crypto_provider() {
+    // `Err` means one is already installed.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+}
+```
+
 All of it is one connection to one primary: a standalone server, a Sentinel-managed primary, or
 the primary endpoint of a managed service. Redis Cluster is a different client,
 `redis::cluster_async::ClusterConnection` behind the `cluster-async` feature, because a
 `ConnectionManager` pointed at one cluster node is answered `MOVED` for every key that node does
-not own. The commands change with it: a multi-key `DEL` or `MGET`, an atomic pipeline and a
+not own. The commands change with it: an atomic pipeline and a
 script may touch the keys of one hash slot only and fail with `CROSSSLOT` otherwise, so keys that
-travel together share a `{hash tag}` (`app:v1:{user:42}:profile`), and `SCAN` walks one node at a
-time. `invalidate`, `delete_prefix` and `bump_and_check` below assume one primary.
+travel together share a `{hash tag}` (`app:v1:{user:42}:profile`); the client splits a multi-key
+`DEL` or `MGET` by slot, so an error can leave it half done; and `SCAN` walks one node at a time. `invalidate`, `delete_prefix` and `bump_and_check` below assume one primary.
 
 ## Which command trait
 

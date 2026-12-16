@@ -3,7 +3,7 @@
 Read this file when the user wants deterministic tests without a provider, wants to score
 real model output, or needs to see what an agent is doing in production.
 
-Verified against `rig` 0.45.0.
+Verified against `rig` 0.47.2.
 
 `MODEL` in a snippet is the model-id binding described under Model ids in SKILL.md.
 
@@ -31,7 +31,7 @@ Rig models are `Model` values and `AgentBuilder::new` takes any
 
 ```toml
 [dev-dependencies]
-rig = { version = "0.45", features = ["test-utils"] }
+rig = { version = "0.47", features = ["test-utils"] }
 ```
 
 Keep `test-utils` in `[dev-dependencies]` — mocks in a release build are dead weight and a
@@ -199,9 +199,8 @@ just a method, and its typed `Error` survives to your assertions.
 Mocks cannot tell you whether a real model produces *good* answers. For that you score live
 output against expectations.
 
-**There is no `rig::evals` module in 0.45.** An experimental one existed in 0.39 behind an
-`experimental` feature and was removed by 0.41; the Evals page on rig.rs still documents it.
-`cargo add rig -F experimental` fails — that feature does not exist on `rig` 0.45.
+**There is no `rig::evals` module in 0.47.** An experimental one existed in 0.39 behind an
+`experimental` feature and was removed by 0.41: `cargo add rig -F experimental` fails.
 
 Build the same three metrics on top of extractors, which are fully supported. An
 LLM-as-a-judge is an extractor with a verdict schema:

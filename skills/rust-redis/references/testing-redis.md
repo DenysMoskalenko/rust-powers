@@ -71,7 +71,7 @@ In a real suite the fixture lives in `tests/api/common.rs` and each test module 
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    reason = "allow-unwrap-in-tests covers test bodies, not helpers"
+    reason = "test helpers"
 )]
 
 use std::time::{Duration, Instant};

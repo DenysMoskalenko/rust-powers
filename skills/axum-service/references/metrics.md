@@ -118,7 +118,7 @@ fn install_recorder() -> PrometheusHandle {
 }
 
 /// Once at startup. Without a description the metric still works, but `/metrics`
-/// carries no HELP or TYPE line and a dashboard shows a bare name.
+/// carries no HELP line and a dashboard shows a bare name.
 pub fn describe() {
     describe_counter!("orders_total", Unit::Count, "orders accepted, by outcome");
     describe_histogram!(
@@ -164,8 +164,8 @@ facade is what keeps the call site independent of the exporter. The 0.24 macros 
 the value goes in a method call: `counter!("orders_total").increment(1)`, not
 `counter!("orders_total", 1)`.
 
-Call `describe_*` once at startup. It only adds the `HELP` and `TYPE` lines, but without them the
-metric appears with no unit and no explanation, and whoever builds the dashboard guesses.
+Call `describe_*` once at startup. It only adds the `HELP` line, but without it the
+metric appears with no explanation, and whoever builds the dashboard guesses.
 
 Names follow the Prometheus convention `<namespace>_<name>_<unit>`: counters end in `_total`,
 durations in `_seconds` (never milliseconds — base units only), sizes in `_bytes`.

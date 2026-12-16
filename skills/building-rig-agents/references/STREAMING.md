@@ -3,7 +3,7 @@
 Read this file when the user wants tokens as they arrive: a responsive UI, long-form
 output, or live observation of tool activity.
 
-Verified against `rig` 0.45.0.
+Verified against `rig` 0.47.2.
 
 `MODEL` in a snippet is the model-id binding described under Model ids in SKILL.md.
 
@@ -94,6 +94,8 @@ text.
 pub enum MultiTurnStreamItem {
     StreamAssistantItem(Item<StreamEvent>),
     ToolCall { tool_call: ToolCall },
+    ToolExecutionStarted { tool_call: ToolCall },
+    ToolResultItem { tool_result: ToolResult, index: usize, count: usize },
     ToolExecutionCommitted { tool_call: ToolCall },
     ToolResult { tool_result: ToolResult },
     CompletionCall(CompletionCall),
@@ -106,14 +108,16 @@ pub enum MultiTurnStreamItem {
   reasoning or tool-call arguments, and its end.
 - **`ToolCall`** — the complete tool call, when the model turn commits, for each call Rig
   routes to execution or invalid-tool-call recovery answers.
-- **`ToolExecutionCommitted`** — confirmation that Rig executed and committed a tool call.
-  This is *not* a real-time start notification: it surfaces together with its result only
-  after the whole batch settles. For live host-side start/result observation, use tool
-  hooks.
+- **`ToolExecutionStarted`** — Rig dispatches the call now, a call a hook then skips included.
+  Show it as progress; a batch that fails reports starts and no results.
+- **`ToolResultItem`** — a call's output as soon as it is accepted, before the batch settles: one
+  item, or one per element when the output is a JSON array. Progress too; record `ToolResult`.
+- **`ToolExecutionCommitted`** — confirmation that Rig executed and committed a tool call. It
+  surfaces together with its result only after the whole batch settles.
 - **`ToolResult`** — the result of an executed, hook-skipped, recovered or reprompted call, in call order
   once the batch settles; `tool_result.call` is the id of the call it answers. It does not
   prove execution; `ToolExecutionCommitted` does.
-- **`CompletionCall`** — per-model-call detail: usage, finish reason, provider request id.
+- **`CompletionCall`** — per-model-call detail: usage, finish reason, request ids.
 - **`ModelTurnRetried`** — a hook rejected the turn for a retry; the text and reasoning
   already streamed for it were provisional, so discard or reset them.
 - **`FinalResponse`** — the completed run, carrying `output()`, aggregated `usage`,
@@ -175,12 +179,10 @@ Reach for it when you want one request with no agent loop around it.
 
 ## Where the Types Live
 
-0.45 has no streaming *traits*: the old `Prompt` / `StreamingPrompt` and `Chat` /
-`StreamingChat` pairs are gone (the `Chat` in `rig::integrations::cli_chatbot` only feeds the
-REPL), and `stream()` is a method on the runner. `rig::streaming`
+0.47 has no streaming *traits*: the old `Prompt` / `StreamingPrompt` and `Chat` /
+`StreamingChat` pairs are gone, and `stream()` is a method on the runner. `rig::streaming`
 holds the item types — `Item`, `StreamEvent`, `Part`, `CompletionStream` and more — and
-`MultiTurnStreamItem` lives in `rig::agent`. Website
-references to a `Completion` / `StreamingCompletion` trait pair do not apply.
+`MultiTurnStreamItem` lives in `rig::agent`.
 
 ## Practical Notes
 

@@ -39,8 +39,8 @@
 - A provider 4xx other than 408, 425 and 429, such as 400, 401, 403 or 404, mapped to `AppError::Other` (500).
 - `Cancelled` carrying the constant reason every policy hook stops with mapped to `AppError::BadRequest` (400) with a constant message.
 - A `Cancelled` that is neither a policy refusal nor a dependency outage, which rig also raises for its own failures, mapped to `AppError::Other` (500).
-- A provider 429 mapped to `AppError::TooManyRequests { retry_after_secs }`.
-- `retry_after_secs` parsed from the provider's `Retry-After` header (`provider_response_headers()`).
+- A provider rate limit, status 429, mapped to `AppError::TooManyRequests { retry_after_secs }`.
+- `retry_after_secs` taken from the provider's `Retry-After`, through `ErrorReport::retry_after(..)` or `provider_response_headers()`.
 - A failure rig marks retryable, asked with `is_retryable()` on the `Report` or the `ProviderError` rather than a hand-kept list of statuses or `ErrorKind`s, mapped to `AppError::Unavailable(error.to_string())` (503): a provider 5xx, 408 or 425, or no reply at all.
 - The 429 arm placed before the retryable arm, because rig marks a 429 retryable too.
 - A final catch-all arm mapped to `AppError::Other` (500), which a `PromptError::Report` rig raised itself reaches.
@@ -89,7 +89,7 @@
 
 **Must produce**:
 
-- `rig = { version = "0.45", features = ["test-utils"] }` under `[dev-dependencies]`.
+- `rig = { version = "0.47", features = ["test-utils"] }` under `[dev-dependencies]`.
 - `MockCompletionModel::from_turns([...])` scripting a `MockTurn::tool_call` followed by a `MockTurn::text`.
 - `AgentBuilder::new(model)` in place of a provider client.
 - A clone of the mock used as a probe, asserting two model requests (`request_count() == 2` or `requests().len() == 2`).

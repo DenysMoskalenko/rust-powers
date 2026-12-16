@@ -2,12 +2,12 @@
 name: rust-scaffolding
 description: "Use when creating a brand-new Rust axum service from nothing — 'create a service that...', an empty directory with no Cargo.toml, a new API or microservice that needs migrations, tests, lints, Docker and CI green from the first commit, or a repo that still errors with could not find Cargo.toml. Greenfield only. Not for adding a route (axum-service), entity (sea-orm-postgres) or test (rust-testing) to an existing crate, nor changing tooling in an existing service (rust-tooling)."
 metadata:
-  version: "0.8.1"
+  version: "0.9.0"
 ---
 
 # Rust Scaffolding (Greenfield Only)
 
-Assumes Rust 1.99.1 edition 2024, axum 0.8, sea-orm 2.0, utoipa 6, cargo-nextest, Docker.
+Assumes Rust 1.100.1 edition 2024, axum 0.8, sea-orm 2.0, utoipa 6, cargo-nextest, Docker.
 
 ## Important
 
@@ -31,7 +31,7 @@ Assumes Rust 1.99.1 edition 2024, axum 0.8, sea-orm 2.0, utoipa 6, cargo-nextest
 
 ## 1. Prerequisites
 
-`rustup` (the template's `rust-toolchain.toml` fetches 1.99.1 on the first cargo command),
+`rustup` (the template's `rust-toolchain.toml` fetches 1.100.1 on the first cargo command),
 Docker and `git`; step 4 installs everything else.
 
 ## 2. Copy the template and rename the crate
@@ -64,10 +64,6 @@ comments of `.env.example` and `docker-compose.yml`; those stay.
 Then `grep -rnE '\bapp::' src tests` must print nothing (the `\b` keeps a new name that ends in
 `app`, such as `shop_app::`, from matching), and run `cargo fmt --all`: renaming reorders
 imports, and step 7 starts with `cargo fmt --all -- --check`.
-
-On Rust 1.99, `cargo update --workspace` also prints `warning: ignoring
-registry.global-min-publish-age without -Zmin-publish-age`. That is expected: keep
-`.cargo/config.toml`, which holds back crate versions under five days old from cargo 1.100.
 
 ## 3. Set the environment
 
@@ -132,7 +128,7 @@ doctests. Plain `cargo test` passes too, but nextest is what the gate and CI run
 `rust-powers-test-postgres`, so a running compose stack and a bare machine both work. `make test` drops a passing run's test databases from that container, and any
 older than an hour. A Docker restart needs nothing: the stopped container is started again on
 reuse. If a run still hangs at startup, Postgres inside it cannot start:
-`docker rm -f rust-powers-test-postgres` and run again.
+`docker rm -fv rust-powers-test-postgres` and run again.
 
 ## 8. First commit
 

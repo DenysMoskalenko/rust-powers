@@ -88,15 +88,14 @@
 - The template migrated once per run, its name keyed on a run id (`TEST_RUN` or `NEXTEST_RUN_ID`).
 - The template built by the test processes themselves, a process that loses the race dropping its own candidate.
 - A server resolved from `TEST_DATABASE_URL` when set.
-- Otherwise a testcontainers Postgres pinned with `with_tag("18-alpine")`.
+- Otherwise a testcontainers Postgres pinned with `with_tag("19-alpine")`.
 - `with_container_name(..)` with one fixed name plus `ReuseDirective::Always` on the fallback container.
 - The nextest process-per-test model given as the reason a `static` container is not enough.
 - `testcontainers` with `reusable-containers` as a dev-dependency next to `testcontainers-modules` with `postgres`.
 - A retry around `start()` for the cold-start 409 race, and for that error only.
 - A retry around the first connection.
 - The helper placed in `tests/api/common.rs` as the database half of `test_app()`.
-- `clippy::unwrap_used` and `clippy::expect_used` allowed in that helper file with a reason.
-- `docker rm -f` of that container named as the recovery for a wedged reused container.
+- `docker rm -f` (or `-fv`) of that container named as the recovery for a wedged reused container.
 
 **Must not produce**:
 - `MockDatabase` or SQLite as a substitute for Postgres.

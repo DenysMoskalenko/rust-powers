@@ -3,7 +3,7 @@
 Read this file when the user wants to create a provider client, configure an agent, pick
 between `prompt` / `chat` / `prompt_typed`, set per-request options, or read token usage.
 
-Verified against `rig` 0.45.0.
+Verified against `rig` 0.47.2.
 
 `MODEL` in a snippet is the model-id binding described under Model ids in SKILL.md.
 
@@ -83,7 +83,7 @@ on any provider, and the model can change after construction. Three scopes, chea
 | Scope | Call | Use for |
 |---|---|---|
 | One run | `.using_model_value(model)`, or `.using_model(label)` for one registered with `AgentBuilder::model_route(label, model)` | Per-request tiering: cheap model for simple queries |
-| This agent, from now on | `agent.set_model(model)` / `set_model_label(label)`, or `with_model(..)` to take it by value | A user-selected provider held for a session |
+| This agent, from now on | `agent.set_model(model)` / `set_model_label(label)` | A user-selected provider held for a session |
 | Every model call in a run | an `on_model_select` hook returning `ModelSelectionAction::select(label)` | Fallback chains, A/B splits, cost ceilings mid-run |
 
 ```rust
@@ -125,7 +125,7 @@ different providers share one type.
 | `context(&str)` | Add one static context document, sent on every request |
 | `dynamic_context(samples, index)` | Retrieve `samples` documents from a vector index per model call |
 | `name(&str)` / `description(&str)` | Become the tool name (default `agent_tool`) and description when this agent is handed to another via `into_tool()`, whose description also carries the preamble; also label telemetry spans |
-| `temperature(f64)`, `max_tokens(u64)` | Model parameters. Claude Opus 4.7 and later, Sonnet 5 and Fable reject `temperature` with a 400. On Claude, `max_tokens` covers thinking plus the reply; rig 0.45 defaults it to the published output limit of the Claude ids in its catalog (128K from Opus 4.6 and Sonnet 4.6 on), to 64K for other `claude-opus-4`, `claude-sonnet-4` and `claude-haiku-4-5` ids and, when `max_tokens` is unset, fails every prompt to any other id. Both have a row under Request Rules by Model |
+| `temperature(f64)`, `max_tokens(u64)` | Model parameters. Claude Opus 4.7 and later, Sonnet 5 and later, Haiku 5.5 and Fable reject `temperature` with a 400. On Claude, `max_tokens` covers thinking plus the reply; rig 0.47 defaults it to the published output limit of the Claude ids in its catalog (128K from Opus 4.6 and Sonnet 4.6 on), to 64K for other `claude-opus-4`, `claude-sonnet-4` and `claude-haiku-4-5` ids and, when `max_tokens` is unset, fails every prompt to any other id. Both have a row under Request Rules by Model |
 | `reasoning(..)`, `cache(..)`, `on_unsupported(..)` | Portable generation options; see Reasoning and Caching |
 | `tool(T)` | Add a static tool (see Tools) |
 | `tool_choice(ToolChoice)` | Force, forbid, or restrict tool use |
@@ -158,13 +158,13 @@ fn support_agent(api_key: &str) -> Agent {
 }
 ```
 
-`reasoning`, `cache` and `on_unsupported` set rig 0.45's portable generation options
+`reasoning`, `cache` and `on_unsupported` set rig 0.47's portable generation options
 (`Effort`, `Reasoning`, `CacheRetention` and `OnUnsupported` in `rig::completion`), and each
 provider maps them to its own fields: on Claude an effort becomes `output_config.effort`, with
 adaptive thinking on the models that take it, and `CacheRetention::Long` a one-hour
 `cache_control`. An unset effort is the model's own default, which rig's catalog records as
 `medium` for Claude Opus 5.5 and the GPT-6 models and `high` for Claude Sonnet 5.5 and Fable
-5.1. Set it explicitly, so that changing the model does not change the effort with it, and
+5.1 and 5.2. Set it explicitly, so that changing the model does not change the effort with it, and
 keep it the same for a whole conversation: changing the effort between requests restarts the
 prompt cache. The agent above names its model, so its
 `max_tokens` stays unset and rig sends that model's published output limit. Prefer these
@@ -176,18 +176,18 @@ what an agent whose model id comes from settings wants beside an explicit effort
 
 ## Request Rules by Model
 
-A model id decides which requests go through. These are the rules rig 0.45 encodes for the
+A model id decides which requests go through. These are the rules rig 0.47 encodes for the
 ids in its catalog (a dated snapshot of a listed id counts as that id), with what rig does
 about each:
 
-| The request | Models | What rig 0.45 does | Do instead |
+| The request | Models | What rig 0.47 does | Do instead |
 |---|---|---|---|
-| sets `temperature` or `top_p` | Claude Opus 4.7, 4.8, 5 and 5.5, Sonnet 5 and 5.5, Fable 5 and 5.1; GPT-5 and the o-series | Refuses it before sending when the request sets a generation option (`reasoning`, `cache`, `top_p`). A bare `temperature` rig sends, and Claude answers 400 | Leave both unset |
-| sets `temperature` or `top_p` while the model reasons | GPT-5.1 to 5.4 and 5.6, GPT-6 Sol, Luna, Astra and 6.1 Sol | The same refusal | `.reasoning(Reasoning::Off)` beside it, where the next row allows that |
-| sets `Reasoning::Off`, or an effort the model does not list | Claude Opus 5.5 and Fable 5.1, GPT-5, the o-series, GPT-6 Astra and 6.1 Sol cannot turn reasoning off; Claude has no `Effort::Minimal` | Refuses it before sending | The lowest effort the model lists |
-| forces a tool with `ToolChoice::Required` or `Specific` | Claude Opus 5.5, Sonnet 5.5, Fable 5.1 | Sends it as `any` or `tool`, and the model answers 400. Only the extractor drops its own force, for native output | `ToolChoice::Auto`; see Steering Tool Use |
+| sets `temperature` or `top_p` | Claude Opus 4.7, 4.8, 5 and 5.5, Sonnet 5 and 5.5, Fable 5, 5.1 and 5.2; GPT-5 and the o-series | Refuses it before sending when the request sets a generation option (`reasoning`, `cache`, `top_p`). A bare `temperature` rig sends, and Claude answers 400. Haiku 5.5 answers 400 too, but rig never refuses for it | Leave both unset |
+| sets `temperature` or `top_p` while the model reasons | GPT-5.1 to 5.4 and 5.6, every GPT-6 | The same refusal | `.reasoning(Reasoning::Off)` beside it, where the next row allows that |
+| sets `Reasoning::Off`, or an effort the model does not list | Claude Opus 5.5 and every Fable 5, GPT-5, the `-pro` models, the o-series, GPT-6 Astra, 6.1 Sol and both 6.2 cannot turn reasoning off; Claude has no `Effort::Minimal` | Refuses it before sending | The lowest effort the model lists |
+| forces a tool with `ToolChoice::Required` or `Specific` | Claude Opus 5.5, Sonnet 5.5, Fable 5.1 and 5.2 | Sends it as `any` or `tool`, and the model answers 400. Only the extractor drops its own force, for native output | `ToolChoice::Auto`; see Steering Tool Use |
 | sets no `max_tokens` | a Claude id outside the catalog, unless it starts `claude-opus-4`, `claude-sonnet-4` or `claude-haiku-4-5` | Fails every prompt before sending: `max_tokens` must be set for Anthropic | `.max_tokens(n)` sized for thinking plus the reply; a listed id stays unset |
-| carries tools over Chat Completions (`Route::Chat`, `client.chat(m)`) | GPT-6 Astra and 6.1 Sol; GPT-6 Sol and Luna at any effort but off | Refuses it for Astra and 6.1 Sol once a generation option is set; sends it for Sol and Luna, which OpenAI refuses | Keep the default route for OpenAI itself, Responses |
+| carries tools over Chat Completions (`Route::Chat`, `client.chat(m)`) | GPT-6 Astra and every 6.1 and 6.2; GPT-6 Sol and Luna at any effort but off | Refuses it for the first group once a generation option is set; sends it for Sol and Luna, which OpenAI refuses | Keep the default route for OpenAI itself, Responses |
 
 A refusal by rig is a `PromptError::Report` of kind `Request`, not retryable, and costs no
 provider call. rig consults the catalog only for a listed id and only when the request sets a
@@ -327,9 +327,8 @@ fails fast instead of burning tokens. `MaxTurns` carries the accumulated
 | Full control of one request | the model's `call(..)` directly |
 
 `prompt`, `chat` and `prompt_typed` are inherent methods on `Agent`, and `stream()` is on the
-runner `prompt(..)` returns; rig 0.45 has no `Prompt` or `TypedPrompt` trait to import, and its
-one `Chat` trait, `rig::integrations::cli_chatbot::Chat`, only puts something other than an
-agent behind the REPL.
+runner `prompt(..)` returns; rig 0.47 has no `Prompt`, `Chat` or
+`TypedPrompt` trait to import.
 
 ```rust
 // One-shot
@@ -368,15 +367,14 @@ let response = model.call(request).await?;
 | `document(..)` / `documents(..)` | Append static context for this request |
 | `temperature(..)`, `max_tokens(..)` | Override model parameters |
 | `reasoning(..)`, `cache(..)`, `on_unsupported(..)` | Override the agent's generation options for this request, field by field |
-| `tool_choice(..)` / `without_tool_choice()` | Override the tool policy |
+| `tool_choice(..)` | Override the tool policy |
 | `tool_context(ToolContext)` | Pass runtime-only values to tools (see Tools) |
 | `add_hook(H)` | Append a hook for this request |
-| `merge_additional_params(..)` / `replace_additional_params(..)` | Provider-specific fields |
+| `merge_additional_params(..)` | Provider-specific fields |
 | `record_content_telemetry(bool)` | Content telemetry for this request only |
 
-The `without_*` family exists because per-request overrides are additive by default:
-`without_temperature()` removes the agent's configured temperature rather than setting a
-new one.
+Per-request overrides are additive by default, so `without_preamble()` and
+`without_temperature()` remove what the agent configured rather than setting a new value.
 
 ## Steering Tool Use
 
@@ -395,7 +393,7 @@ let agent = AgentBuilder::new(client.completion(MODEL))
 - `Specific { function_names }` — the model must call one of the named tools.
 
 `Required` and `Specific` force a call. rig sends them to Anthropic as `any` and `tool`, and
-Claude Opus 5.5, Sonnet 5.5 and Fable 5.1 reject both with a 400. For a step that must come first on
+Claude Opus 5.5, Sonnet 5.5 and Fable 5.1 and 5.2 reject both with a 400. For a step that must come first on
 every provider ("always search before answering"), name the tool in the preamble under
 `Auto` and check in an `on_dispatch` hook that the call happened. If you also narrow the
 advertised tool list, make sure the tool choice still names a tool that is actually on offer.
@@ -421,7 +419,7 @@ println!(
 
 `usage` aggregates across every model call in the run. `completion_calls` breaks it down
 per call, each entry carrying `call_index`, `usage`, `finish_reason`,
-`provider_request_id`, and the raw provider payload — the last entry tells you how large
+`identity` (the response and request ids), and the raw provider payload — the last entry tells you how large
 the final request's context was, and `finish_reason` tells you *which* call hit a token
 limit. `messages` is a `Vec<Message>` — the messages the run committed, prompt included and
 input history excluded; a response built by hand has it empty.
@@ -491,10 +489,9 @@ the provider to sniff it. Image constructors take a second `Option<ImageDetail>`
 The `_raw` variants take unencoded `Vec<u8>`, the `_base64` ones base64, and `document_text`
 a plain string, sent as is; a base64 PDF goes through `document_base64`.
 
-Support is per-provider. rig 0.45 replaces media a model or provider cannot receive with
+Support is per-provider. rig 0.47 replaces media a model or provider cannot receive with
 placeholder text, such as `(image omitted: model does not support images)`, and sends the
 request anyway, so test the combination you ship.
-Image and audio *generation*, as opposed to input, is a separate surface behind the `image`
-and `audio` features.
+Image and audio *generation*, as opposed to input, is a separate surface.
 
 Back to the reference index in SKILL.md.

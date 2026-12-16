@@ -3,7 +3,7 @@
 Read this file when the user wants an agent that remembers: a multi-turn conversation, a
 durable session, bounded context growth, or facts that survive across sessions.
 
-Verified against `rig` 0.45.0.
+Verified against `rig` 0.47.2.
 
 `MODEL` in a snippet is the model-id binding described under Model ids in SKILL.md.
 
@@ -94,8 +94,8 @@ These rules explain nearly every memory surprise:
   rig fails such a run with `PromptError::Memory` before the model call. Join parts with
   `-`, as in `format!("{user}-{id}")`, never `/`, where the id has a fixed format such as a
   `Uuid`: free-text parts can collide (`a` + `b-c` and `a-b` + `c`).
-- **`history(..)` bypasses memory** for that request, in both directions.
-- **`without_memory()`** gives the same bypass without supplying manual history.
+- **`history(..)` bypasses memory** for that request, in both directions; an empty one,
+  `history(Vec::<Message>::new())`, is how a run skips memory altogether.
 - **A save is all or nothing.** A failed or cancelled run saves nothing. A failed save fails
   the run with `PromptError::Memory`, whose `response` still holds the finished answer, so
   use it rather than repeating a tool-using run.
@@ -110,8 +110,17 @@ builder-level default is easy to leak between them.
 ## Durable Backends
 
 `MemoryStore` lives in process memory, and its clones share it: ideal for tests and a
-single process, gone on restart. For durable sessions implement `rig::memory::AsyncStore`,
-which stores each conversation as a named byte log:
+single process, gone on restart. For durable sessions rig ships a Postgres store, behind its
+`memory` and `postgres` features:
+
+```rust
+let pool = db.get_postgres_connection_pool().clone();   // sea-orm's own pool
+let store = rig::postgres::PostgresSessionStore::open(pool).await?;
+```
+
+`open` creates the store's three `rig_memory_*` tables when they are missing, outside your
+migrations, so the role that opens it first needs `CREATE` on the schema. For another backend
+implement `rig::memory::AsyncStore`, which stores each conversation as a named byte log:
 
 ```rust
 // `WasmCompatSend` is `Send` off wasm, so an impl may write each method as an `async fn`.
@@ -130,7 +139,7 @@ pub trait AsyncStore {
 ```
 
 `.memory(..)` takes any `AsyncStore + Send + Sync + 'static`; share one across clones
-through an inner `Arc`. Implementation notes:
+through an inner `Arc`. Notes for your own:
 
 - **Both log writes compare and write in one step.** Write only if the log is `len` bytes
   long now, a missing log counting as 0 bytes and created by the write, else return
@@ -146,8 +155,8 @@ through an inner `Arc`. Implementation notes:
 - **`io::ErrorKind::NotFound` means none yet** — a new conversation, not an error.
 - **Refuse names `rig::memory::check_name` refuses.** Names reach the store from a log's
   content as well as from your code.
-- **Store the bytes, do not parse them.** The format, `rig-session/4`, is rig's own; 0.45
-  refuses sessions from earlier versions. Messages a 0.44 `ConversationMemory` kept load
+- **Store the bytes, do not parse them.** The format, `rig-session/4`, is rig's own; rig
+  refuses sessions saved before 0.45. Messages a 0.44 `ConversationMemory` kept load
   through `rig::conversation::Conversation::from_messages(..)` and `rig::memory::save_async(..)`
   into a new log.
 
@@ -166,10 +175,10 @@ The stores and windows live in `rig-memory`, which the `memory` feature of `rig`
 as `rig::memory`:
 
 ```toml
-rig = { version = "0.45", features = ["memory"] }
+rig = { version = "0.47", features = ["memory"] }
 ```
 
-**`.memory(..)` sends the whole log.** rig 0.45 has no window on that path. A `Recent` rule from `rig::memory::recent` picks the newest
+**`.memory(..)` sends the whole log.** rig 0.47 has no window on that path. A `Recent` rule from `rig::memory::recent` picks the newest
 messages a request sends — `LastMessages(n)` by count, `TokenBudget::new(max_tokens)` by
 estimated tokens — and `view` applies it, moving the start past a tool result whose call it
 cut off, since most providers reject unpaired tool results. To use one, load and save the log
@@ -203,15 +212,15 @@ The save keeps the rules above: one path-segment log, `SessionError::Changed` wh
 request saved first. Bounding by estimated tokens tracks what you actually pay for; bounding
 by message count is simpler and more predictable.
 
-A window is not free on Claude Fable 5.1, Opus 5.5, Sonnet 5.5 or Haiku 5.5. The API binds each
+A window is not free on Claude Fable 5.1 and 5.2, Opus 5.5, Sonnet 5.5 or Haiku 5.5. The API binds each
 thinking block those models return to the system prompt, the tools and every message before
 it, and rig stores the blocks and replays them. Dropping the oldest turns changes that prefix
 under every block that stays. On Anthropic's own API in adaptive thinking, the default, rig
-0.45 asks for such a block to be dropped rather than the request rejected: the request goes
+0.47 asks for such a block to be dropped rather than the request rejected: the request goes
 through and the kept turns lose their reasoning. On every other route (another thinking mode,
-a Claude id rig's catalog does not list, such as Haiku 5.5, another provider's
-Messages-compatible endpoint) rig replays the blocks as stored, and the request is a 400
-wherever the API enforces the check, which includes every account created from 31 August 2026.
+Haiku 5.5, a Claude id rig's catalog does not list, another provider's
+Messages-compatible endpoint) rig replays the blocks as stored, and the request is a 400 on
+Fable 5.2 and can be one on the others.
 Request Patches in Hooks and Runner lists the routes. On those, send the whole log, or restart
 from a summary as Compaction describes.
 
@@ -223,46 +232,67 @@ messages before the window are there to archive into a vector store for semantic
 ## Compaction
 
 When the gist of the older turns matters, replace them with a summary instead of cutting them.
-`rig::memory` has the pieces, so do not hand-roll them: a `CompactionPolicy` says when a
-conversation is too close to the model's context window and where to cut, never between a tool
-call and its result, and builds the summary request; `Summarizer::summary_text` reads the
-answer and refuses a truncated or empty one; `apply_summary` puts the summary in place of the
-older messages. It works on the stored log, so an agent built with `.memory(..)` loads the
+`rig::memory` has the pieces, so do not hand-roll them: `CompactionSettings` says when a
+conversation is too close to the model's input limit, `prepare_compaction` where to cut, never
+between a tool call and its result; `summary_request` builds the request; `summary_text` reads
+the answer and refuses a truncated or empty one; `apply_summary` puts the summary in place of
+the older messages. It works on the stored log, so an agent built with `.memory(..)` loads the
 shorter conversation on its next run with no change of its own.
 
 ```rust,verify,test
 use rig::DynModel;
 use rig::catalog::ModelSpec;
 use rig::memory::{
-    AsyncStore, CompactReason, CompactionPolicy, Summarizer, apply_summary, estimate_tokens,
-    load_async, save_async, summary_state,
+    AsyncStore, CompactionSettings, SummaryState, apply_summary, estimate_tokens, load_async,
+    merge_split_turn, no_history, prepare_compaction, save_async, summary_request, summary_text,
+    turn_prefix_request,
 };
 use rig::operation::Completion;
 
 /// Replaces the older messages of the conversation in `log` with a summary once it
-/// leaves less than the policy's reserve of the model's context window free, and
-/// says whether it did. `spec` is the model's catalog entry, from `model.spec()` or
-/// `Catalog::builtin().resolve("vendor/model")?.spec`: without a known window the
-/// policy never compacts.
+/// leaves less than the reserve of the model's input limit free, and says whether
+/// it did. `spec` is the model's catalog entry, from `model.spec()` or
+/// `Catalog::builtin().resolve("vendor/model")?.spec`: without a known limit
+/// nothing is compacted.
 pub async fn compact(
     store: &(impl AsyncStore + Sync),
     log: &str,
     model: &DynModel<Completion>,
     spec: &ModelSpec,
 ) -> anyhow::Result<bool> {
-    let policy = CompactionPolicy::default();
-    let mut conversation = load_async(store, log).await?;
-    if !policy.over_threshold(estimate_tokens(conversation.messages()), spec) {
-        return Ok(false);
-    }
-    let state = summary_state(&conversation);
-    let reason = CompactReason::Threshold;
-    let Some(mut plan) = policy.plan_summary(&conversation, &state, &reason, spec)? else {
+    let settings = CompactionSettings::default();
+    let Some(limit) = spec.input_limit() else {
         return Ok(false);
     };
-    let response = model.call(plan.request).await?;
-    plan.state.summary = Summarizer::summary_text(&response)?;
-    apply_summary(&mut conversation, plan.keep_from, &plan.state);
+    let mut conversation = load_async(store, log).await?;
+    if !settings.should_compact(estimate_tokens(conversation.messages()), limit.into()) {
+        return Ok(false);
+    }
+    let Some(prepared) = prepare_compaction(&conversation, settings.keep_recent_tokens, false)
+    else {
+        return Ok(false);
+    };
+    let previous = prepared.previous.as_ref();
+    let mut summary = if prepared.to_summarize.is_empty() {
+        no_history(previous)
+    } else {
+        let request = summary_request(&prepared.to_summarize, (previous, ""), spec, None)?;
+        summary_text(&model.call(request).await?, "Summarization")?
+    };
+    // The cut can fall inside one long turn, whose start then needs its own summary.
+    if !prepared.turn_prefix.is_empty() {
+        let request = turn_prefix_request(&prepared.turn_prefix, "", spec, None)?;
+        let prefix = summary_text(&model.call(request).await?, "Turn summarization")?;
+        summary = merge_split_turn(&summary, &prefix);
+    }
+    let state = SummaryState {
+        summary,
+        read_files: prepared.files.read_files,
+        modified_files: prepared.files.modified_files,
+    };
+    if apply_summary(&mut conversation, &prepared.replaces, &state).is_none() {
+        return Ok(false);
+    }
     save_async(store, log, &mut conversation).await?;
     Ok(true)
 }
@@ -301,23 +331,26 @@ mod tests {
         let unused = MockCompletionModel::from_turns([]).into();
         assert!(!compact(&store, "u-1", &unused, &spec).await.unwrap());
 
-        // The agent needs no change: its next run loads the compacted log.
+        // The agent needs no change: its next run sends the compacted log.
         let model = MockCompletionModel::text("ok");
         let probe = model.clone();
         let agent = AgentBuilder::new(model).memory(store).build();
         agent.prompt("next").conversation("u-1").max_turns(1).await.unwrap();
-        assert_eq!(probe.requests()[0].chat_history.len(), compacted.messages().len() + 1);
+        let sent = &probe.requests()[0].chat_history;
+        assert!(format!("{:?}", sent.first()).contains("The user asked forty questions."));
+        // Not an equality: a request joins adjacent user messages into one.
+        assert!(sent.len() <= compacted.messages().len() + 1);
     }
 }
 ```
 
 Run it between requests, not inside one: it costs a model call, and its save can lose to a run
 of the same conversation with `SessionError::Changed`, which writes nothing, so the next pass
-tries again. `CompactionPolicy::default()` keeps the newest 20,000 estimated tokens, a quarter
-of the window at most, and reserves 16,384; both are public fields. `CompactReason::Asked`
-compacts on request with a focus, and `Overflow` after a provider refused a request as too long,
-which `ErrorReport::is_context_overflow()` recognizes. `undo_summary` puts the newest
-compaction back from the log.
+tries again. `CompactionSettings::default()` keeps the newest 20,000 estimated tokens and
+reserves 16,384; both are public fields. The string beside `previous` in `summary_request` is a
+focus for the summary. After a provider refused a request as too long, which
+`ErrorReport::is_context_overflow()` recognizes, skip the threshold and pass `true` as the last
+argument of `prepare_compaction`.
 
 Compaction keeps the newest turns as they are, so on the Claude models named under Bounding
 History Growth it is the same history edit as a window: the kept turns' thinking blocks were

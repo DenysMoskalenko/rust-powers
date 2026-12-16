@@ -2,7 +2,7 @@
 name = "app"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 publish = false           # also required by cargo-deny, see deny.toml
 
 [workspace]
@@ -70,15 +70,16 @@ derive_more = { version = "2", features = ["full"] }
 strum = { version = "0.28", features = ["derive"] }
 # add when needed (verified to resolve and compile together with the above; not in Cargo.lock until you add them):
 # axum-extra = { version = "0.12", features = ["typed-header"] }
-# rig = { version = "0.45", features = ["rmcp"] }   # the facade; rig-core has no agents. Add "memory" for rig::memory (stores, windows, compaction), "test-utils" as a dev feature
-# rmcp = { version = "3", features = ["client", "macros", "transport-streamable-http-client-reqwest"] }   # rig-rmcp needs ^3.5
-# jsonwebtoken = { version = "11", features = ["aws_lc_rs"] }   |   argon2 = "0.6"   |   nutype = { version = "0.8", features = ["serde"] }   |   sha2 = "0.11"
-# async-nats = "0.50"   # jetstream, kv, object-store, service are defaults
+# rig = { version = "0.47", features = ["rmcp"] }   # the facade; rig-core has no agents. Add "memory" for rig::memory (stores, windows, compaction), "test-utils" as a dev feature
+# rmcp = { version = "3", features = ["client", "macros", "transport-streamable-http-client-reqwest"] }   # rig-rmcp needs ^3.9
+# jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }   |   argon2 = "0.6"   |   nutype = { version = "0.8", features = ["serde"] }   |   sha2 = "0.11"
+# async-nats = "0.53"   # jetstream, kv, object-store, service are defaults
 # redis = { version = "1.8", features = ["tokio-comp", "tokio-rustls-comp", "connection-manager", "script"] }
 # deadpool-redis = "0.23.1"   # only for blocking commands (BLPOP & co.)
+# rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }   # only for rediss:// or NATS over TLS, see rust-redis
 
 [dev-dependencies]
-rstest = "0.28"
+rstest = "0.29"
 insta = { version = "1.49", features = ["json", "redactions"] }
 similar-asserts = "2"
 testcontainers-modules = { version = "0.15", features = ["postgres", "redis", "nats"] }
@@ -120,3 +121,7 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
+
+[workspace.lints.cargo]
+# cargo-machete checks this, with the ignore list above; this lint has none.
+unused_dependencies = "allow"

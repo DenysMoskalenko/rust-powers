@@ -30,11 +30,11 @@ to the server, so it is not `async` and cannot fail — a `.await?` on it does n
 once; the context is `Clone` and costs nothing to clone into a task.
 
 `jetstream::with_domain(client, "hub")` is the leaf-node form; `ContextBuilder` sets `timeout`
-(5 s), `max_ack_inflight` (5000) and `backpressure_on_inflight` (already `true`: a publish waits
+(unset: acks wait 5 s), `max_ack_inflight` (5000) and `backpressure_on_inflight` (already `true`: a publish waits
 instead of failing when the in-flight limit is hit) for the publish side. Every JetStream
 management call — stream and consumer info, create, update, delete — is a `client.request`
-underneath and is bounded by the client's `request_timeout`, not by the context's `timeout`, which
-bounds the publish ack and `double_ack`. A `fetch` is neither: it publishes a pull request and is
+underneath, bounded by the client's `request_timeout`. A context `timeout` you set replaces that bound
+and also covers the publish ack and `double_ack`. A `fetch` is neither: it publishes a pull request and is
 bounded by its own `expires`.
 
 ## Declaring a stream
@@ -297,7 +297,8 @@ pub async fn invoices(ctx: &Context) -> anyhow::Result<()> {
 `get_key_value(name)` fetches an existing bucket, `create_or_update_key_value` reconciles config,
 `delete_key_value` removes it with its history. `keys()` lists, `history(key)` replays revisions,
 `purge(key)` deletes the history too where `delete` only writes a tombstone. `watch_all()` is
-`watch(">")`; every watcher is a `Stream` that ends only when dropped.
+`watch(">")`; every watcher is a `Stream` that ends only when dropped, and a consumer: server 2.15 caps a
+stream at 1000 by default (`max_consumers`), so share one watcher, never open one per request.
 
 ## Object store
 

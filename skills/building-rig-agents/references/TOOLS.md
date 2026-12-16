@@ -3,9 +3,8 @@
 Read this file when the user wants to expose Rust functions to a model, pass runtime
 context into a tool, share tools across agents, or connect MCP servers.
 
-Verified against `rig` 0.45.0. The `Tool` trait shape changed in 0.4x — the
-`definition() -> ToolDefinition` form still shown on rig.rs does not compile. See
-Version Drift.
+Verified against `rig` 0.47.2. The `Tool` trait shape changed in 0.41: the older
+`definition() -> ToolDefinition` form does not compile. See Version Drift.
 
 `MODEL` in a snippet is the model-id binding described under Model ids in SKILL.md.
 
@@ -165,7 +164,7 @@ The `self` in that import is load-bearing — the derive macro's generated code 
 `#[schemars(description = "…")]` also works and wins when both are present. Do not add a
 `schemars` dependency of another major than rig's; see SKILL.md.
 
-Note for OpenAI: rig 0.45 sends Responses API tools — Rig's default OpenAI integration —
+Note for OpenAI: rig 0.47 sends Responses API tools — Rig's default OpenAI integration —
 with `strict: false`; only a strict tool (`Responses::with_strict_tools`) needs every input
 parameter under `required`. Include the array anyway, or let the macro's type-driven rule
 produce it.
@@ -195,7 +194,7 @@ Other ways tools reach an agent:
 | `dynamic_tools(..)` fed by `McpConnection::tools()` | Tools served by an external MCP process |
 | `tool_server_handle(handle)` | A pre-built tool server shared between agents |
 
-`dynamic_tools` does **not** mean vector retrieval in 0.45 — that is `retrieved_tools`.
+`dynamic_tools` does **not** mean vector retrieval in 0.47 — that is `retrieved_tools`.
 See RAG and Embeddings for building the index and toolset.
 
 ## When a Tool Fails
@@ -304,7 +303,7 @@ never smuggle a secret into the prompt just so a tool can read it.
 
 `ToolServerHandle` is a cheaply-cloneable handle to shared tool-server state, so several
 agents can be handed clones of one handle and see the same tools. Operations take locks on
-that state directly — there is no separate task or channel routing behind it in 0.45.
+that state directly — there is no separate task or channel routing behind it in 0.47.
 
 ```rust
 use rig::tool::server::{ToolServer, ToolServerHandle};
@@ -325,11 +324,11 @@ The Model Context Protocol exposes tools served by external processes — filesy
 browsers, databases, SaaS integrations — through one interface. Rig connects as a client
 via the `rmcp` crate.
 
-Match rig's own rmcp major version — rig-rmcp 0.45 is built against `rmcp` 3.5, and a
+Match rig's own rmcp major version — rig-rmcp 0.47 is built against `rmcp` 3.9, and a
 `RunningService` from a different major will not satisfy `McpConnection::new`.
 
 ```toml
-rig = { version = "0.45", features = ["rmcp"] }
+rig = { version = "0.47", features = ["rmcp"] }
 rmcp = { version = "3", features = ["client", "macros", "transport-streamable-http-client-reqwest"] }
 ```
 
@@ -337,9 +336,8 @@ rmcp = { version = "3", features = ["client", "macros", "transport-streamable-ht
 use rig::prelude::*;
 use rig::providers::openai::{self, OpenAI};
 use rig::tool::DynamicTool;
-use rig::tool::rmcp::McpConnection;
+use rig::tool::rmcp::{McpConnection, client_config};
 use rmcp::ServiceExt as _;
-use rmcp::model::{ClientCapabilities, ClientConfig, Implementation};
 use rmcp::transport::StreamableHttpClientTransport;
 
 const MODEL: &str = openai::GPT_6_SOL;
@@ -348,16 +346,11 @@ const MODEL: &str = openai::GPT_6_SOL;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let transport = StreamableHttpClientTransport::from_uri("http://localhost:8080");
 
-    // `ClientConfig` and `Implementation` are both `#[non_exhaustive]` in rmcp 3, so
-    // a struct literal is rejected outside the crate with `error[E0639]`. Build them
-    // with the constructors; `ClientConfig::default()` also works when the client name
-    // does not matter.
-    let client_config = ClientConfig::new(
-        ClientCapabilities::default(),
-        Implementation::new("rig", env!("CARGO_PKG_VERSION")),
-    );
+    // rmcp's own `ClientConfig` offers a protocol version with no `initialize`
+    // handshake, which some servers accept and then refuse the session.
+    let client = client_config(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
     // Every tool built from it holds the connection open; `mcp.close().await` ends it for all.
-    let mcp = McpConnection::new(client_config.serve(transport).await?);
+    let mcp = McpConnection::new(client.serve(transport).await?);
 
     // Each MCP tool becomes a `DynamicTool` calling the server through one shared sink.
     // The conversion fails only for a tool the server sent without a name.

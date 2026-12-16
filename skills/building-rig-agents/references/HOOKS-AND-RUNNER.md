@@ -3,9 +3,9 @@
 Read this file when the user wants per-run controls, audit logging, approval flows,
 guardrails, request shaping, invalid-tool-call recovery, or concurrent tool execution.
 
-Verified against `rig` 0.45.0. The `on_event(StepEvent) -> Flow` hook API documented on
-rig.rs is the 0.40 one, **replaced in 0.41**; 0.45 uses per-event methods with per-event action types. See
-Version Drift.
+Verified against `rig` 0.47.2. The `on_event(StepEvent) -> Flow` hook API of
+0.40 was **replaced in 0.41** by per-event methods with per-event action types. See Version
+Drift.
 
 `MODEL` in a snippet is the model-id binding described under Model ids in SKILL.md.
 
@@ -69,14 +69,13 @@ println!("tokens: {:?}", response.usage.total_tokens);
 | `max_consecutive_malformed_tool_calls(n)` | Fail the run once malformed tool arguments repeat on more than `n` consecutive turns; no limit by default |
 | `accept_unknown_finish_reasons(true)` | Treat a reply's unknown finish reason as a normal stop instead of failing the run |
 | `unhandled_invalid_tool_call(UnhandledInvalidToolCall::Ignore)` | Drop an invalid call no hook resolves and continue the turn, instead of failing (`rig::run::UnhandledInvalidToolCall`) |
-| `history(iter)` | Explicit history — **bypasses conversation memory for this run** |
+| `history(iter)` | Explicit history, empty or not — **bypasses conversation memory for this run** |
 | `conversation(log)` | The memory log this run loads and saves, one path segment; the agent's name by default |
-| `without_memory()` | Same bypass, without supplying manual history |
 | `tool_concurrency(n)` | Execute up to `n` tool calls from one model turn at once |
 | `tool_context(ToolContext)` | Runtime-only values for tools; invisible to the model |
 | `using_model(label)` / `using_model_value(model)` | Override the model for this run |
 | `preamble(..)`, `document(..)`, `documents(..)`, `temperature(..)`, `max_tokens(..)`, `tool_choice(..)` | Per-run overrides |
-| `without_preamble()`, `without_temperature()`, `without_max_tokens()`, `without_tool_choice()`, `without_additional_params()` | Remove what the agent configured (no `without_document`) |
+| `without_preamble()`, `without_temperature()` | Remove what the agent configured |
 | `add_hook(H)` | Append a hook after the agent's default hooks |
 | `run()` / `stream()` | Drive the loop, blocking or incrementally |
 
@@ -201,7 +200,7 @@ Read them through the accessors: `tool_name()`, `tool_args()` and `tool_context(
 `tool_result()` and `completion()` on an outcome; each is `None` for any other effect.
 
 `HookContext` gives run-scoped information: `run_id()`, `turn()` (one-based model-call
-index), `is_streaming()`, `agent_name()`, and `scratchpad()` — a shared scratchpad for
+index), `is_streaming()`, and `scratchpad()` — a shared scratchpad for
 carrying state between hook invocations in one run.
 
 ## Where Hooks Attach
@@ -224,7 +223,7 @@ Hooks live in a `HookStack` and run in registration order. How results combine i
 - Model selections, `on_run_start` rewrites, `on_dispatch` patches and `on_outcome`
   replacements **chain** — a later hook sees the earlier hook's rewritten prompt, patched
   arguments or replaced result; a denial or stop ends the chain.
-- `on_run_settled` reaches every hook.
+- `on_run_settled` reaches every hook that observes it.
 - `on_completion_call` request patches **accumulate and merge** in registration order.
 - Model-turn steering, observe-only events, and invalid-call recovery use
   **first-non-continue wins**: the first hook that returns something other than the
@@ -305,29 +304,32 @@ impl AgentHook for AnswerOnLastTurn {
 `RequestPatch` builders: `preamble`, `context`, `extra_context`, `history`,
 `active_tools`, `tool_choice`, `temperature`, `max_tokens`, `additional_params`.
 
-On Claude Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 the API binds every thinking block to
-the prefix that produced it: the `system` prompt, the tool set and every message before the
-block. A patch to `preamble`, `active_tools` or `history` changes that prefix, and a request
-that replays the block is then a 400 wherever the API enforces the check, which includes every
-account created from 31 August 2026. What rig 0.45 does about it depends on the route:
+On Claude Fable 5.1 and 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5 the API binds every thinking
+block to the prefix that produced it: the `system` prompt, the tool set and every message before
+the block. A patch to `preamble`, `active_tools` or `history` changes that prefix, and so does
+one to `context` or `extra_context`, because rig puts documents in front of the first user
+message; `.dynamic_context(..)` is such a patch, so on an agent with history every new search
+result does it. A request that replays the block is then a 400 on Fable 5.2 and can be one on
+the others. What rig 0.47 does about it depends on the route:
 
 - **Anthropic's own API, adaptive thinking (the default), a model the catalog marks as binding**
-  (Claude Opus 5, Opus 5.5, Sonnet 5.5, Fable 5.1): rig sends `thinking.block_binding` with
+  (Claude Opus 5, Opus 5.5, Sonnet 5.5, Fable 5.1 and 5.2): rig sends `thinking.block_binding` with
   `drop_block` (beta `thinking-binding-controls-2026-08-01`) on every request, so the API drops a
   block whose prefix changed instead of rejecting the request. The request goes through and
   that turn's reasoning is lost.
 - **The same models in another thinking mode**: rig compares the tools and system prompt it
   recorded with each turn, and replays a turn made under other ones as it would another
   model's, without its provider items and with its reasoning as plain text. That covers a
-  `preamble` or `active_tools` patch. rig does not compare `history`: after a `history` patch
-  the blocks are replayed as stored, and the 400 stands.
-- **A Claude id the catalog does not list (Haiku 5.5), or another provider's
-  Messages-compatible endpoint**: rig does neither, and the 400 stands for all three fields.
+  `preamble` or `active_tools` patch. rig does not compare messages: after a `history` or
+  context patch the blocks are replayed as stored, and the 400 stands.
+- **Haiku 5.5, which the catalog does not mark as binding, a Claude id it does not list, or
+  another provider's Messages-compatible endpoint**: rig does neither, and the 400 stands for
+  every one of these fields.
 
-Patch those three fields only where losing a turn's reasoning is acceptable, and not at all on
+Patch those fields only where losing a turn's reasoning is acceptable, and not at all on
 the last route. `tool_choice`, `max_tokens` and `additional_params` sit outside the prefix. A
-forced `ToolChoice::Required` or `Specific` is a 400 on Fable 5.1, Opus 5.5 and Sonnet 5.5
-regardless.
+forced `ToolChoice::Required` or `Specific` is a 400 on Fable 5.1 and 5.2, Opus 5.5
+and Sonnet 5.5 regardless.
 
 Patches are per-turn and non-sticky. If you narrow `active_tools`, make sure any
 `tool_choice` still names a tool that is advertised — otherwise the model's only legal move
@@ -417,12 +419,11 @@ impl AgentHook for ToolOnlyHook {
 }
 ```
 
-For the delta events `observes` is an optimization, not a filter you can rely on for
-correctness: a sibling hook interested in the same event kind can still cause it to be
-dispatched to you. Leave your unimplemented events at their default continue action rather
-than assuming `observes` will spare you. For `on_dispatch` and `on_outcome` it *is* a
-filter: a hook that answers `false` for `ToolDispatch` is never called for a tool call and
-cannot gate one, so keep the dispatch kinds a hook means to gate.
+`observes` is a filter for the run-start, run-settled, delta, dispatch and outcome events: a
+hook that answers `false` for a kind is not called for it. So a hook that answers `false` for
+`ToolDispatch` cannot gate a tool call; keep the dispatch kinds a hook means to gate, and
+`RunSettled` where it flushes there. The completion-call, model-turn and invalid-call callbacks
+are always called.
 
 Note the naming: the *events* are per-method types, but `observes` takes a
 `StepEventKind` — the one piece of the unified `StepEvent` vocabulary that shipped.
@@ -447,7 +448,7 @@ another service, then deserialize and feed results back. `AgentRun` has no hooks
 hooks are async side-effecting driver code and live at the runner layer. Since 0.43,
 `agent.resume(run)` turns a deserialized `AgentRun` back into an `AgentRunner` that continues
 under the agent's hooks and tools; the run keeps its own history and turn budget, unanswered
-tool calls execute again and answered ones keep their results. A run serialized by 0.44 does
-not load in 0.45: finish or discard it before upgrading.
+tool calls execute again and answered ones keep their results. A run serialized before 0.47
+does not load in it: finish or discard it before upgrading.
 
 Back to the reference index in SKILL.md.

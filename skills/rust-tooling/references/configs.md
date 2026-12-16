@@ -25,16 +25,16 @@ values. Each comment explains a choice that is not obvious from the key name.
 
 ```toml
 [toolchain]
-channel = "1.99.1"
+channel = "1.100.1"
 components = ["rustfmt", "clippy", "llvm-tools-preview"]
 ```
 
 `llvm-tools-preview` is what cargo-llvm-cov instruments with; without it coverage fails at the first run.
 
-The channel is patch-exact, not `"1.99"`, because the cargo-chef base image is tagged with a full version
-(`latest-rust-1.99.1`) and rustup matches toolchain names literally: a `"1.99"` channel is a different name
-from the `1.99.1` toolchain baked into the image, so both Docker stages download a second toolchain before
-they build anything. Keep the minor version equal to `rust-version` in `Cargo.toml`, which stays `"1.99"`
+The channel is patch-exact, not `"1.100"`, because the cargo-chef base image is tagged with a full version
+(`latest-rust-1.100.1`) and rustup matches toolchain names literally: a `"1.100"` channel is a different name
+from the `1.100.1` toolchain baked into the image, so both Docker stages download a second toolchain before
+they build anything. Keep the minor version equal to `rust-version` in `Cargo.toml`, which stays `"1.100"`
 because it is the MSRV, not a pin.
 
 ## .cargo/config.toml
@@ -50,8 +50,7 @@ version published less than five days ago, leaving time for a hijacked release t
 before it reaches your lock file. A younger version the lock file already holds survives `cargo add`,
 `cargo update -p <other>` and edits to `Cargo.toml`; a plain `cargo update` re-resolves everything and
 downgrades it. Nothing else is covered: `--locked` builds resolve nothing, and `cargo install` and
-cargo-binstall ignore the setting. Cargo before 1.100 resolves as if the key were absent; 1.99 says so with
-`ignoring registry.global-min-publish-age without -Zmin-publish-age`.
+cargo-binstall ignore the setting. Cargo before 1.100 resolves as if the key were absent.
 
 To take a release that is younger, an advisory fix for example, preview it first with
 `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate> --precise <fixed> --dry-run`. The
@@ -96,6 +95,10 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
+
+[workspace.lints.cargo]
+# cargo-machete checks this, with the ignore list above; this lint has none.
+unused_dependencies = "allow"
 ```
 
 What each lint catches is `rust-code-style`'s to explain. Two facts belong here: `panic = "warn"`
@@ -172,7 +175,7 @@ one, and a `cargo update` that moves a crate most of the tree depends on nearly 
 
 `cargo clean` re-fetches nothing: sources stay under `~/.cargo`, which cargo prunes on its own (unused for a
 month when it can rebuild them, three months when it downloaded them). Cargo's `cargo clean gc` size limits
-(`--max-crate-size` and friends) are nightly-only in 1.99 and never touch `target/`. cargo-sweep, the usual
+(`--max-crate-size` and friends) are nightly-only in 1.100 and never touch `target/`. cargo-sweep, the usual
 age-based pruner, is unmaintained.
 
 ## clippy.toml
@@ -180,9 +183,9 @@ age-based pruner, is unmaintained.
 ```toml
 # Levels live in Cargo.toml's [lints]; only thresholds belong here.
 
-# `unwrap_used` / `expect_used` stay on for src/, off inside test functions.
-# NOTE: this covers the body of a `#[test]` fn only. A helper in
-# tests/api/common.rs still warns and needs its own `#![allow(...)]`.
+# `unwrap_used` / `expect_used` stay on for src/, off in `#[test]` functions,
+# `#[cfg(test)]` modules and, since clippy 1.100, the root package's tests/.
+# Helpers in a workspace member's tests/ still need their own `#![allow(...)]`.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
@@ -194,8 +197,7 @@ cognitive-complexity-threshold = 15
 too-many-arguments-threshold = 5
 ```
 
-The four `allow-*-in-tests` keys have the same scope: the body of a function carrying `#[test]` or
-`#[tokio::test]`, nothing else. What a helper outside such a function needs is `rust-testing`'s call.
+The four `allow-*-in-tests` keys share that scope. What a helper outside it needs is `rust-testing`'s call.
 
 ## rustfmt.toml
 
@@ -208,7 +210,7 @@ use_try_shorthand = true
 newline_style = "Unix"
 ```
 
-Both edition keys are stable on 1.99 and both are worth setting: `style_edition` selects the formatting rules,
+Both edition keys are stable on 1.100 and both are worth setting: `style_edition` selects the formatting rules,
 while `edition` is what a bare `rustfmt some_file.rs` outside cargo parses with — dropping it makes that
 invocation parse as edition 2015.
 
@@ -219,7 +221,7 @@ and ignores them, so the repo is silently unformatted in exactly the way that wa
 ## .config/nextest.toml
 
 ```toml
-nextest-version = { required = "0.9.120", recommended = "0.9.149" }
+nextest-version = { required = "0.9.131", recommended = "0.9.152" }
 
 [profile.default]
 retries = 0
@@ -256,7 +258,7 @@ no test binary makes every nextest command exit non-zero with `operator didn't m
 
 `cargo deny init` writes `allow = []`, so its output fails on the first run (it also writes
 `wildcards = "allow"`, which hides the path-dependency check until you set `"deny"`). Use this instead — it is
-green on the whole stack for all four checks with no `license-not-encountered` warning: every id in `allow`
+green on the template's graph for all four checks with no `license-not-encountered` warning: every id in `allow`
 is met by some crate in the tree, so an id that stops being met is a signal to remove it, not noise to ignore.
 
 ```toml
@@ -268,10 +270,10 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 unmaintained = "workspace"   # a scope, not a level: all | workspace | transitive | none
 unsound = "all"
 yanked = "deny"
-# An advisory is only ever waived here, with its RUSTSEC id and a reason, so
-# the waiver stays reviewable.
+# An advisory is only ever waived here, with its RUSTSEC id and a reason, so the
+# waiver stays reviewable.
 ignore = [
-    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known flaw; sea-orm 2.0 has no jiff feature to move to" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, not vulnerable; jiff replaces it once a sea-orm release supports jiff 1" },
 ]
 
 [licenses]
@@ -302,7 +304,7 @@ Both `[package]` tables (the service and `migration/`) need `publish = false`: w
 `[licenses.private] ignore = true` does nothing and your own crates fail as `unlicensed`, and
 `allow-wildcard-paths` refuses to apply because crates.io forbids path dependencies in published crates.
 
-Unknown keys are a hard parse error in cargo-deny 0.20, not a warning — `unlicensed`, `deny`, `copyleft`,
+An unknown or removed key is an error, not a warning — `unlicensed`, `deny`, `copyleft`,
 `default` and `allow-osi-fsf-free` were all removed from `[licenses]`. `[[licenses.exceptions]]` accepts
 `crate` (or `name` plus `version`) and `allow` only; it has no `reason` field, unlike `[bans]` entries and
 `[advisories] ignore`.
@@ -497,8 +499,8 @@ entity:
 ```
 
 Recipes are tab-indented. `cargo install --locked` builds cargo-binstall from the `Cargo.lock` its release
-shipped; without the flag cargo resolves every dependency of the tool afresh, and `cargo install` ignores the
-publish-age setting above. `cargo test --doc` needs a library target, so it fails with "no library targets
+shipped, which cargo before 1.100 does only with the flag, and `cargo install` ignores the publish-age setting
+above. `cargo test --doc` needs a library target, so it fails with "no library targets
 found" on a binary-only crate — the service keeps `src/lib.rs` for this reason among others.
 
 `--workspace` belongs on every cargo command here. Without it clippy skips member crates' `#[cfg(test)]` code
@@ -537,7 +539,7 @@ inside `Cargo.lock`.
 
 ```yaml
   - repo: https://github.com/crate-ci/typos
-    rev: v1.50.3
+    rev: v1.53.0
     hooks:
       - id: typos
         args: [--force-exclude]        # replaces the baked-in --write-changes

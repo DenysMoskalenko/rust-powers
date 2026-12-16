@@ -68,7 +68,7 @@ Need typed output?
         └── No                             → agent.prompt(..)
 ```
 
-There is no `Completion` trait in 0.45 — it was removed after 0.39. Drop to a model's
+There is no `Completion` trait in 0.47 — it was removed after 0.39. Drop to a model's
 `call(CompletionRequest::new(..))` when you want full control of one request.
 
 ### Which tool form?
@@ -120,7 +120,8 @@ policy, redaction, request shaping. A tool is the right home for capability.
 `OutputMode::Native` when you need a hard guarantee the response matches the schema and the
 provider supports it; otherwise leave `Auto`, which picks native output, or `Tool` when the
 agent has executable tools and the provider cannot combine native output with them; it never
-picks `Prompted`. `Tool` and `Prompted` are best-effort — validate the JSON.
+picks `Prompted`. `Tool` and `Prompted` are best-effort: an answer that misses the schema fails
+the run.
 
 ### How much memory?
 
@@ -134,10 +135,10 @@ Multi-turn conversation?
                         ├── No               → the store alone
                         ├── Old turns can go → load and save the log yourself, send
                         │                      view(.., LastMessages / TokenBudget) via .history(..)
-                        └── The gist matters → compact the stored log: CompactionPolicy, apply_summary
+                        └── The gist matters → compact the stored log: prepare_compaction, apply_summary
 ```
 
-`.memory(..)` sends the whole log every run; rig 0.45 has no window on that path — see
+`.memory(..)` sends the whole log every run; rig 0.47 has no window on that path — see
 Memory and History.
 
 ### How to test it?
@@ -173,7 +174,7 @@ Knowing which layer owns a value answers most "why did it not persist" questions
 | Documents and embeddings | Vector store | Until you delete them |
 
 Nothing in the agent itself is persisted, so anything that must survive a process restart
-needs a durable backend: an `AsyncStore` implementation or a persistent vector
+needs a durable backend: a session store such as `PostgresSessionStore`, or a persistent vector
 store.
 
 Back to the reference index in SKILL.md.

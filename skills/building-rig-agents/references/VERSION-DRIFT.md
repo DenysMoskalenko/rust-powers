@@ -1,4 +1,4 @@
-# Version Drift: rig.rs Docs vs Released 0.45
+# Version Drift: Older Rig Code vs 0.47
 
 Read this file before copying any code sample from <https://rig.rs/docs>, and whenever a
 snippet that "should work" does not compile.
@@ -6,6 +6,7 @@ snippet that "should work" does not compile.
 ## Contents
 
 - [The Situation](#the-situation)
+- [0.45 → 0.47](#045--047)
 - [0.44 → 0.45](#044--045)
 - [0.43 → 0.44](#043--044)
 - [0.42 → 0.43](#042--043)
@@ -17,7 +18,7 @@ snippet that "should work" does not compile.
   - [5. Hooks: no `StepEvent`, no `Flow`](#5-hooks-no-stepevent-no-flow)
   - [6. `dynamic_tools` changed meaning](#6-dynamic_tools-changed-meaning)
   - [7. `rig::evals` does not exist](#7-rigevals-does-not-exist)
-  - [8. `max_turns` counts differently than the prose implies](#8-max_turns-counts-differently-than-the-prose-implies)
+  - [8. `max_turns` counts every model call](#8-max_turns-counts-every-model-call)
   - [9. Vector stores are features, not separate crates](#9-vector-stores-are-features-not-separate-crates)
   - [10. Builder method names](#10-builder-method-names)
   - [11. Model ids in examples](#11-model-ids-in-examples)
@@ -29,31 +30,58 @@ snippet that "should work" does not compile.
 Rig has two documentation surfaces and they are not in sync:
 
 - **<https://rig.rs/docs>** — the narrative guide. Excellent on concepts, mental models,
-  and *why* to reach for something. Its code samples were written across roughly 0.38–0.41
-  plus a few pages describing unreleased `main`, and several no longer compile.
-- **<https://docs.rs/rig/0.45.0>** — the released API. Exhaustive and always correct for
+  and *why* to reach for something. It documented 0.44 in December 2026: apply the
+  `0.44 → 0.45` and `0.45 → 0.47` tables to its samples, above all on memory and MCP.
+- **<https://docs.rs/rig/0.47.2>** — the released API. Exhaustive and always correct for
   the version you actually depend on.
-
-The Rig maintainers say as much: several pages carry a "Main branch API" banner, and the
-Cargo snippets on the site still say `rig = "0.39.0"`.
 
 **Working rule: take the concepts from rig.rs, take the signatures from docs.rs.** When
 they disagree, docs.rs wins — it is generated from the code you compiled against.
 
 Rig also ships a `MIGRATING.md` in the repository covering every breaking change from 0.30
 onward, including a "Silent behavior changes" section for changes that still compile. Read
-the section for the version you are on. The copy in the 0.45.0 tag stops at `0.43 → 0.44`;
-the `0.44 → 0.45` section was added on `main` after the release.
+the section for the version you are on. The copy shipped with 0.47.2 runs through `0.46 → 0.47`.
+
+## 0.45 → 0.47
+
+| 0.45 | 0.47 |
+|---|---|
+| `.without_memory()` on a run | `.history(Vec::<Message>::new())` |
+| `.without_max_tokens()`, `.without_tool_choice()`, `.without_additional_params()`, `.replace_additional_params(..)` | gone; `merge_additional_params(..)` stays |
+| `agent.with_model(m)`, `extractor.with_model(m)` | `agent.set_model(m)`; `using_model_value(m)` per run |
+| `CompactionPolicy`, `Summarizer` | `CompactionSettings`, `prepare_compaction`, `summary_request`, `summary_text`, `apply_summary` |
+| `CompactReason`, `undo_summary` | gone; a compaction cannot be undone |
+| `ChatBotBuilder::new().agent(a).build().run()`, the `Chat` trait | `ChatBot::new(a).run()` |
+| `type InitError`, `type State`, `fn init` on `ToolEmbedding` | gone |
+| `call.provider_request_id` on a `CompletionCall` | `call.identity.provider_request_id` |
+| `ctx.agent_name()` in a hook; `StepEventKind::{CompletionCall, ModelTurnFinished, InvalidToolCall}` | gone |
+| `rig` features `audio`, `image` | gone, always compiled; cargo refuses a manifest naming them |
+
+Behavior that changed with no compile error:
+
+- An answer that misses the output schema is re-asked once, then fails as
+  `PromptError::OutputSchemaMismatch`; an extractor's missing submit call is that error too, not
+  `EmptyResponse`.
+- A 429 whose code names a spent quota or billing limit is no longer `is_retryable()`.
+- A stream silent for five minutes fails as `ProviderError::Stalled`, retryable.
+- A hook whose `observes` answers `false` is no longer called for run-start, run-settled or
+  delta events.
+- A tool call cut off at the output limit is never run; the model is told to send less.
+- A serialized `AgentRun` is format 7, and an older one is refused. Saved sessions still load.
+- rig-core no longer turns on serde_json's `preserve_order`, so a snapshot of a
+  `serde_json::Value` can reorder again.
+- An MCP server that declares no `tools` capability yields no tools.
 
 ## 0.44 → 0.45
 
 0.45 keeps the `AgentRunner` surface; the breaks are in conversation memory, MCP, tool
 plumbing and shared messages. Old spelling on the left; where the old one still compiles, the
-right cell says what it now does.
+right cell says what it now does. The right column is the 0.45 spelling: apply the 0.45 → 0.47
+table above on top of it.
 
 | 0.44 | 0.45 |
 |---|---|
-| `.memory(InMemoryConversationMemory::new())` | `.memory(MemoryStore::default())` (`rig::memory`, behind `rig`'s `memory` feature); a durable store implements `rig::memory::AsyncStore`, not `ConversationMemory` |
+| `.memory(InMemoryConversationMemory::new())` | `.memory(MemoryStore::default())` (`rig::memory`, behind `rig`'s `memory` feature); a custom store implements `rig::memory::AsyncStore`, not `ConversationMemory` |
 | `.conversation(id)`, `rig::id::ConversationId` | `.conversation(log)`, a `String` log name of one path segment |
 | `SlidingWindowMemory`, `TokenWindowMemory`, `PolicyMemory`, `.with_filter(..)`, `CompactingMemory`, `DemotingPolicyMemory` | gone: a `rig::memory::recent` rule (`LastMessages`, `TokenBudget`) applied with `view` to a log you load and save, `CompactionPolicy` and `Summarizer` for compaction |
 | `PromptError::Memory(MemoryError)` | `PromptError::Memory { error: SessionError, response }`; `response` holds the answer of a run whose save failed |
@@ -102,8 +130,8 @@ Behavior that changed with no compile error:
 
 0.44 keeps the 0.43 run surface; the breaks are in results, errors, streaming and tool
 names. Old spelling on the left; where the old one still compiles, the right cell says what
-it now does. The right column is the 0.44 spelling: apply the 0.44 → 0.45 table above on top
-of it.
+it now does. The right column is the 0.44 spelling: apply the 0.44 → 0.45 and 0.45 → 0.47
+tables above on top of it.
 
 | 0.43 | 0.44 |
 |---|---|
@@ -145,8 +173,7 @@ Behavior that changed with no compile error:
 
 0.43 rebuilt the provider layer and the run surface, so most 0.42 code no longer compiles.
 Old spelling on the left; where the old one still compiles, the right cell says what it now
-does. The right column is the 0.43 spelling: apply the 0.43 → 0.44 and 0.44 → 0.45 tables
-above on top of it.
+does. The right column is the 0.43 spelling: apply every table above on top of it.
 
 | 0.42 | 0.43 |
 |---|---|
@@ -213,31 +240,30 @@ Behavior that changed with no compile error:
 ### 1. `Agent` is no longer generic
 
 ```rust,ignore
-// rig.rs / ≤0.41
+// ≤0.41
 let agent: Agent<openai::responses_api::ResponsesCompletionModel> = ...;
 struct Router { routes: HashMap<String, Agent<ResponsesCompletionModel>> }
 
-// 0.42 to 0.45
+// 0.42 to 0.47
 let agent: Agent = ...;
 struct Router { routes: HashMap<String, Agent> }
 ```
 
 `AgentBuilder::new(model)` erases the model into a `DynModel` at construction. This is a
 simplification, not a loss: a single `HashMap<String, Agent>` now holds agents from
-different providers, so the enum-dispatch and provider-registry patterns the website
-prescribes for runtime provider selection are obsolete. Swap models at runtime with
-`set_model`, `with_model`, or per-run `using_model_value` / `using_model(label)`.
+different providers, with no enum dispatch or provider registry. Swap models at runtime with
+`set_model`, or per-run `using_model_value` / `using_model(label)`.
 
 ### 2. `OneOrMany<T>` is gone
 
 ```rust,ignore
-// rig.rs
+// ≤0.41
 Message::Assistant { id: None, content: OneOrMany::one(AssistantContent::text("hi")) }
 
 // 0.42 and 0.43
 Message::Assistant { id: None, content: vec![AssistantContent::text("hi")] }
 
-// 0.44 and 0.45
+// 0.44 to 0.47
 Message::assistant("hi")
 ```
 
@@ -251,13 +277,13 @@ Embeddings changed the same way: `(D, Vec<Embedding>)`, not `(D, OneOrMany<Embed
 ### 3. The `Tool` trait was restructured
 
 ```rust,ignore
-// rig.rs
+// ≤0.41
 async fn definition(&self, _prompt: String) -> ToolDefinition {
     ToolDefinition { name: "add".into(), description: "...".into(), parameters: json!({...}) }
 }
 async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> { ... }
 
-// 0.42 to 0.45
+// 0.42 to 0.47
 fn description(&self) -> String { "...".to_string() }
 fn parameters(&self) -> serde_json::Value { json!({...}) }
 async fn call(&self, ctx: &mut ToolContext, args: Self::Args)
@@ -275,10 +301,10 @@ tool that needs no context implements `Tool` and ignores the `ToolContext`.
 ### 4. Tool errors: `ToolError` → `ToolExecutionError`
 
 ```rust,ignore
-// rig.rs
+// ≤0.41
 Err(rig::tool::ToolError::ToolCallError("Division by zero".into()))
 
-// 0.42 to 0.45
+// 0.42 to 0.47
 Err(rig::tool::ToolExecutionError::invalid_args("divide requires a non-zero y"))
 ```
 
@@ -289,14 +315,14 @@ Err(rig::tool::ToolExecutionError::invalid_args("divide requires a non-zero y"))
 ### 5. Hooks: no `StepEvent`, no `Flow`
 
 ```rust,ignore
-// rig.rs (0.40, replaced in 0.41)
+// 0.40, replaced in 0.41
 impl<M: CompletionModel> AgentHook<M> for MyHook {
     async fn on_event(&self, event: StepEvent<'_, M>) -> Flow {
         match event { StepEvent::ToolCall { .. } => Flow::skip("no"), _ => Flow::cont() }
     }
 }
 
-// 0.43 to 0.45
+// 0.43 to 0.47
 impl AgentHook for MyHook {
     async fn on_dispatch(&self, _ctx: &HookContext, event: DispatchEvent<'_>) -> DispatchAction {
         if event.tool_name().is_some() { DispatchAction::skip("no") } else { DispatchAction::proceed() }
@@ -313,10 +339,10 @@ for `observes`.
 ### 6. `dynamic_tools` changed meaning
 
 ```rust,ignore
-// rig.rs — tool-RAG
+// 0.40 — tool-RAG
 .dynamic_tools(2, tool_index, toolset)
 
-// 0.42 to 0.45 — tool-RAG
+// 0.42 to 0.47 — tool-RAG
 .retrieved_tools(2, tool_index, toolset)
 ```
 
@@ -328,17 +354,16 @@ Related: `ToolSet::builder()` no longer exists. Use `ToolSet::default()` plus
 
 ### 7. `rig::evals` does not exist
 
-The Evals page on rig.rs documents `Eval`, `EvalOutcome`, `LlmJudgeBuilder`,
-`LlmScoreMetric`, and `SemanticSimilarityMetric` behind an `experimental` feature. That
-module shipped in 0.39 and was **removed by 0.41**. `rig` 0.45 has no `experimental`
+`Eval`, `EvalOutcome`, `LlmJudgeBuilder`, `LlmScoreMetric`, and `SemanticSimilarityMetric`
+shipped in 0.39 behind an `experimental` feature and were **removed by 0.41**. `rig` 0.47 has no `experimental`
 feature and no `evals` module — `cargo add rig -F experimental` fails.
 
 Build judges and scorers on extractors instead; see
 Testing and Debugging.
 
-### 8. `max_turns` counts differently than the prose implies
+### 8. `max_turns` counts every model call
 
-rig.rs describes the default as "the initial request plus one follow-up". Since 0.40 it is a
+Before 0.40 the default meant the initial request plus one follow-up. Since then it is a
 **total model-call budget**: zero permits no model call, one permits only the initial call.
 With no `default_max_turns` configured the implicit budget is one — so a tool call followed
 by an answer needs at least two, and any tool-using prompt needs an explicit
@@ -346,19 +371,18 @@ by an answer needs at least two, and any tool-using prompt needs an explicit
 
 ### 9. Vector stores are features, not separate crates
 
-rig.rs describes `rig-mongodb`, `rig-lancedb`, `rig-qdrant`, and friends as companion
-crates you add alongside `rig`. The `rig` 0.45 facade re-exports them as feature-gated
-modules:
+`rig-mongodb`, `rig-lancedb`, `rig-qdrant`, and friends were companion crates added alongside
+`rig`. The `rig` 0.47 facade re-exports them as feature-gated modules:
 
 ```toml
-rig = { version = "0.45", features = ["qdrant", "lancedb"] }
+rig = { version = "0.47", features = ["qdrant", "lancedb"] }
 ```
 
 The companion crates still exist and still work; the feature is usually simpler.
 
 ### 10. Builder method names
 
-| rig.rs | 0.45 |
+| ≤0.41 | 0.47 |
 |---|---|
 | `AgentBuilder::conversation_id(..)` | `AgentBuilder::conversation(..)` |
 | `tool_extensions(..)` | `tool_context(..)` on the `AgentRunner`, not on `AgentBuilder` |
@@ -366,10 +390,8 @@ The companion crates still exist and still work; the feature is usually simpler.
 
 ### 11. Model ids in examples
 
-Website samples use `"gpt-5.5"`; the docs.rs examples use constants such as
-`openai::GPT_5_2`. Both are fine — a model id is just a string — but verify the id against
-your provider's current catalog rather than trusting either doc set. Model names age faster
-than APIs.
+A model id is just a string: verify it against your provider's current catalog rather than
+copying it from a sample. Model names age faster than APIs.
 
 ## Also Worth Knowing
 
@@ -377,15 +399,13 @@ than APIs.
   Workflows are plain `async` Rust; see Orchestration.
 - MCP support is on the `rmcp` feature of `rig`, which since 0.43 pulls in the separate
   `rig-rmcp` crate, reached as `rig::tool::rmcp`.
-- `record_content_telemetry` (default `false`) is newer than most website prose, which
-  predates the opt-in.
 - An `Agent` used as another agent's tool goes through `Agent::into_tool()?` →
   `DynamicTool` → `.dynamic_tool(..)`. `Agent` does not implement `Tool`, so `.tool(agent)`
   does not compile.
 
 ## How to Check Something Yourself
 
-1. Open `https://docs.rs/rig/0.45.0/rig/all.html` and search for the symbol. Absent means
+1. Open `https://docs.rs/rig/0.47.2/rig/all.html` and search for the symbol. Absent means
    it does not exist in this release.
 2. Open the item page for the exact signature, and check for an "Available on crate
    feature `x` only" banner.

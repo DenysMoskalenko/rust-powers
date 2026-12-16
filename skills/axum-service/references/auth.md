@@ -7,11 +7,12 @@
 - [Password hashing with argon2 0.6](#password-hashing-with-argon2-06)
 
 Needs three crates beyond the base set: `axum-extra = { version = "0.12", features = ["typed-header"] }`
-(0.10 is a year stale and does not declare axum 0.8), `jsonwebtoken = { version = "11", features =
-["aws_lc_rs"] }` and, for passwords, `argon2 = "0.6"`. jsonwebtoken 11 needs exactly one crypto backend:
-`aws_lc_rs` is already in the graph through rustls, while `rust_crypto` pulls `rsa`, which cargo-deny
-rejects as RUSTSEC-2023-0071. With neither it compiles, then the first `encode` or `decode` panics with `Could
-not automatically determine the process-level CryptoProvider`.
+(0.10 is a year stale and does not declare axum 0.8), `jsonwebtoken = { version = "12", features =
+["aws_lc_rs"] }` and, for passwords, `argon2 = "0.6"`. jsonwebtoken 12 needs exactly one crypto backend:
+`aws_lc_rs` is already in the graph through rustls, while `rust_crypto` adds `rsa`, `p256`, `p384` and
+`ed25519-dalek`. With neither it compiles, then the first `encode` or `decode` panics with `Could
+not automatically determine the process-level CryptoProvider`. Since 12, `from_secret` returns a `Result`,
+an error for an empty key; on 11 it returns the key itself.
 
 ## Keys, claims and the AuthUser extractor
 
@@ -47,7 +48,7 @@ pub struct Keys {
 }
 
 /// HS256 wants a key at least as long as its 256-bit output (RFC 7518, 3.2).
-/// jsonwebtoken signs with any length, so a short secret is refused here.
+/// jsonwebtoken refuses only an empty key, so a short secret is refused here.
 const MIN_SECRET_BYTES: usize = 32;
 
 impl Keys {
@@ -60,8 +61,8 @@ impl Keys {
             "the JWT secret must be at least {MIN_SECRET_BYTES} bytes for HS256"
         );
         Ok(Self {
-            encoding: EncodingKey::from_secret(bytes),
-            decoding: DecodingKey::from_secret(bytes),
+            encoding: EncodingKey::from_secret(bytes)?,
+            decoding: DecodingKey::from_secret(bytes)?,
             ttl_secs,
         })
     }

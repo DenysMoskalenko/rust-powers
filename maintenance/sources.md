@@ -68,7 +68,7 @@ Companion to `release-audit.md`, which reads this table in its inventory and res
 | sea-orm | STACK.md, scaffold `Cargo.toml`, `sea-orm-postgres` pin line and correction table, `rust-testing` pin line | https://github.com/SeaQL/sea-orm/blob/master/CHANGELOG.md | https://docs.rs/sea-orm, https://www.sea-ql.org/SeaORM/docs/index/ | https://github.com/SeaQL/sea-orm/blob/master/CLAUDE.md |
 | sea-orm-migration | STACK.md prose, scaffold `migration/Cargo.toml`, `sea-orm-postgres` pin line | same CHANGELOG.md (one file for the workspace) | https://docs.rs/sea-orm-migration | same CLAUDE.md |
 | sea-orm-cli | STACK.md `### Tooling` version line, scaffold `Makefile` | same CHANGELOG.md | https://www.sea-ql.org/SeaORM/docs/generate-entity/sea-orm-cli/ | same CLAUDE.md |
-| sqlx | transitive through sea-orm; STACK.md names the major | https://github.com/launchbadge/sqlx/blob/main/CHANGELOG.md | https://docs.rs/sqlx | none |
+| sqlx | transitive through sea-orm; STACK.md names the major | https://github.com/transact-rs/sqlx/blob/main/CHANGELOG.md | https://docs.rs/sqlx | none |
 
 ## Observability
 
@@ -114,7 +114,7 @@ Companion to `release-audit.md`, which reads this table in its inventory and res
 
 | Item | Pinned where | Changelog / releases | API docs | Agent docs |
 |---|---|---|---|---|
-| rig (facade), rig-core, rig-agent, rig-rmcp | STACK.md `### AI`, add-when-needed comment, `building-rig-agents` pin line and references | https://github.com/0xPlaygrounds/rig/blob/main/CHANGELOG.md, https://github.com/0xPlaygrounds/rig/blob/main/crates/rig-core/CHANGELOG.md, https://github.com/0xPlaygrounds/rig/blob/main/crates/rig-agent/CHANGELOG.md, https://github.com/0xPlaygrounds/rig/blob/main/crates/rig-rmcp/CHANGELOG.md, https://github.com/0xPlaygrounds/rig/blob/main/MIGRATING.md | https://docs.rs/rig, https://docs.rig.rs/ | https://github.com/0xPlaygrounds/rig/blob/main/AGENTS.md |
+| rig (facade), rig-core, rig-agent, rig-rmcp | STACK.md `### AI`, add-when-needed comment, `building-rig-agents` pin line and references | https://github.com/0xPlaygrounds/rig/blob/main/CHANGELOG.md, https://github.com/0xPlaygrounds/rig/blob/main/crates/rig-core/CHANGELOG.md, https://github.com/0xPlaygrounds/rig/blob/main/crates/rig-agent/CHANGELOG.md, https://github.com/0xPlaygrounds/rig/blob/main/crates/rig-rmcp/CHANGELOG.md, https://github.com/0xPlaygrounds/rig/blob/main/MIGRATING.md | https://docs.rs/rig, https://rig.rs/docs | https://github.com/0xPlaygrounds/rig/blob/main/AGENTS.md |
 | rmcp | same | https://github.com/modelcontextprotocol/rust-sdk/releases | https://docs.rs/rmcp | none |
 | jsonwebtoken | STACK.md `### Auth`, `axum-service` pin line and `references/auth.md` | https://github.com/Keats/jsonwebtoken/blob/master/CHANGELOG.md | https://docs.rs/jsonwebtoken | none |
 | argon2 | same | https://github.com/RustCrypto/password-hashes/blob/master/argon2/CHANGELOG.md | https://docs.rs/argon2 | none |
@@ -129,9 +129,9 @@ Companion to `release-audit.md`, which reads this table in its inventory and res
 
 | Item | Pinned where | Changelog / releases | API docs | Agent docs |
 |---|---|---|---|---|
-| Postgres `postgres:18-alpine` | scaffold `docker-compose.yml`, scaffold `ci.yml`, `tests/api/common.rs` `with_tag`, `rust-tooling/references/docker.md` and `ci.md`, `sea-orm-postgres` pin line and `references/testing-db.md` | https://www.postgresql.org/docs/release/ | https://www.postgresql.org/docs/current/ | none |
+| Postgres `postgres:19-alpine` | scaffold `docker-compose.yml`, scaffold `ci.yml`, `tests/api/common.rs` `with_tag`, `rust-tooling/references/docker.md` and `ci.md`, `sea-orm-postgres` pin line and `references/testing-db.md` | https://www.postgresql.org/docs/release/ | https://www.postgresql.org/docs/current/ | none |
 | Redis `redis:8-alpine` | `rust-tooling/references/docker.md` and `ci.md` optional blocks, `rust-redis` SKILL.md and `references/testing-redis.md` | https://github.com/redis/redis/blob/unstable/00-RELEASENOTES, https://github.com/redis/redis/releases | https://redis.io/docs/latest/commands/ | none |
-| NATS `nats:2.14-alpine` | `rust-tooling/references/docker.md` optional block, `rust-nats` SKILL.md and `references/testing-nats.md` | https://github.com/nats-io/nats-server/releases | https://docs.nats.io/ | none |
+| NATS `nats:2.15-alpine` | `rust-tooling/references/docker.md` optional block, `rust-nats` SKILL.md and `references/testing-nats.md` | https://github.com/nats-io/nats-server/releases | https://docs.nats.io/ | none |
 | otel collector `otel/opentelemetry-collector-contrib` | scaffold `docker-compose.yml`, `rust-tooling/references/docker.md` | https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/CHANGELOG.md, https://github.com/open-telemetry/opentelemetry-collector/blob/main/CHANGELOG.md (core: otlp receiver, debug exporter), https://github.com/open-telemetry/opentelemetry-collector-releases/blob/main/CHANGELOG.md (images; a tag can be missing from Docker Hub, check before pinning) | https://opentelemetry.io/docs/collector/ | `CLAUDE.md`, `AGENTS.md` (contributor-facing) |
 
 ## Actions and hooks
@@ -168,10 +168,10 @@ over many crates.
 Docker Hub tags, `name=` being a substring filter:
 
 ```sh
-curl -s 'https://hub.docker.com/v2/repositories/library/postgres/tags?page_size=100&name=18-alpine' \
+curl -s 'https://hub.docker.com/v2/repositories/library/postgres/tags?page_size=100&name=19-alpine' \
   | jq -r '.results[].name'
 # non-library images: repositories/<org>/<image>/tags
-curl -s 'https://hub.docker.com/v2/repositories/lukemathwalker/cargo-chef/tags?page_size=100&name=latest-rust-1.99' \
+curl -s 'https://hub.docker.com/v2/repositories/lukemathwalker/cargo-chef/tags?page_size=100&name=latest-rust-1.100' \
   | jq -r '.results[].name'
 ```
 

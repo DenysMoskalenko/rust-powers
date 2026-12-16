@@ -1,8 +1,8 @@
 # Levels live in Cargo.toml's [lints]; only thresholds belong here.
 
-# `unwrap_used` / `expect_used` stay on for src/, off inside test functions.
-# NOTE: this covers the body of a `#[test]` fn only. A helper in
-# tests/api/common.rs still warns and needs its own `#![allow(...)]`.
+# `unwrap_used` / `expect_used` stay on for src/, off in `#[test]` functions,
+# `#[cfg(test)]` modules and, since clippy 1.100, the root package's tests/.
+# Helpers in a workspace member's tests/ still need their own `#![allow(...)]`.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true

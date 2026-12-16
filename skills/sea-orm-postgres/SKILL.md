@@ -2,12 +2,12 @@
 name: sea-orm-postgres
 description: "Use when working with Postgres through sea-orm — entities, pagination queries, eager loading, load().with and LoaderTrait, N+1, transactions, advisory locks, foreign key and unique violations, idempotency rows, outbox, migrations with sea-orm-migration, sea-orm-cli migrate generate and generate entity, pool sizing, per-test databases, upgrading from sea-orm 1.x. Also for RecordNotUpdated, no method named like found for enum Expr, duplicate key value violates unique constraint. Not for a new service (rust-scaffolding), nor test structure, test_app or factories (rust-testing)."
 metadata:
-  version: "0.5.1"
+  version: "0.6.0"
 ---
 
 # Postgres with sea-orm
 
-Assumes Rust 1.99 edition 2024, sea-orm 2.0, sea-orm-migration 2.0, Postgres 18, uuid v7 primary
+Assumes Rust 1.100 edition 2024, sea-orm 2.0, sea-orm-migration 2.0, Postgres 19, uuid v7 primary
 keys, chrono timestamps, cargo-nextest.
 
 Names such as `AppError`, `test_app()`, `Valid<T>` and the Makefile targets come from the rust-scaffolding template. In a project built differently, use its own types, helpers and tooling, map outcomes onto its nearest existing error variant, and say so when none fits instead of adding one. Apply these rules to new code; when editing existing code, keep its public contract and tuned configuration and report differences instead of rewriting, unless asked. If `Cargo.lock` pins another major or minor version than the line above, follow the project and say which rules may not apply.
@@ -225,7 +225,7 @@ A 23505 from an earlier attempt of the same work is done, not a conflict.
 
 Tests run against real Postgres, one database per test, cloned with `CREATE DATABASE .. TEMPLATE`
 from a template each run migrates once, on `TEST_DATABASE_URL` or a reused, named
-`postgres:18-alpine` container. Never a transaction rolled back per test: handlers commit on pool
+`postgres:19-alpine` container. Never a transaction rolled back per test: handlers commit on pool
 connections of their own, outside it, and a caught 23505 aborts it. `test_app()` (`rust-testing`)
 does all of this; the template race, cleanup and a wedged container are in `references/testing-db.md`.
 
