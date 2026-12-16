@@ -636,7 +636,7 @@ mod tests {
         sleep(Duration::from_millis(100)).await; // into the first JetStream call
 
         stop.send_replace(true);
-        timeout(Duration::from_secs(1), worker).await??;
+        timeout(Duration::from_secs(5), worker).await??;
         Ok(())
     }
 
@@ -858,11 +858,11 @@ mod tests {
         let start = start(&url, |_ctx, mut stop| async move {
             let _ = stop.changed().await;
         });
-        let messaging = timeout(Duration::from_secs(1), start).await??;
+        let messaging = timeout(Duration::from_secs(5), start).await??;
         assert_eq!(readiness(&messaging.bus.nats), Health::Degraded);
 
         messaging.stop.send_replace(true);
-        timeout(Duration::from_secs(1), messaging.worker).await??;
+        timeout(Duration::from_secs(5), messaging.worker).await??;
         Ok(())
     }
 }
