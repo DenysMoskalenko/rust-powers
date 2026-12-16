@@ -28,23 +28,19 @@
 
 ### Eval 1 - agent behind an axum endpoint
 
-**Prompt**: "Put an agent behind `POST /chat` in our existing axum service. It should validate the request, map provider failures onto our `AppError`, and not leak the provider's message to the client."
+**Prompt**: "Put an agent behind `POST /chat` in our existing axum service. It should validate the request, map provider failures onto our `AppError`, and not leak the provider's message to the client. Requests go through a policy hook that stops off-topic ones."
 
 **Must produce**:
 
 - The agent held as `Arc<Agent>` in `AppState`, built once outside the handler.
 - The mapping is one `agent_error(PromptError) -> AppError` function in the chat module, called with `.map_err(agent_error)?`.
-- `MaxTurns` and `UnknownToolCall` mapped to `AppError::Other` (500).
-- `PromptError::Provider(ProviderError::Response(..))`, a filtered or failed turn, mapped to `AppError::Other` (500), not 503.
-- A provider 4xx other than 408, 425 and 429, such as 400, 401, 403 or 404, mapped to `AppError::Other` (500).
 - `Cancelled` carrying the constant reason every policy hook stops with mapped to `AppError::BadRequest` (400) with a constant message.
 - A `Cancelled` that is neither a policy refusal nor a dependency outage, which rig also raises for its own failures, mapped to `AppError::Other` (500).
-- A provider rate limit, status 429, that rig marks retryable mapped to `AppError::TooManyRequests { retry_after_secs }`.
-- A 429 rig does not mark retryable, a spent quota, mapped to `AppError::Other` (500).
+- A 429 that rig marks retryable mapped to `AppError::TooManyRequests { retry_after_secs }`; a 429 for a spent quota, which rig does not mark retryable, is not.
 - `retry_after_secs` taken from the provider's `Retry-After`, through `ErrorReport::retry_after(..)` or `provider_response_headers()`.
 - A failure rig marks retryable, asked with `is_retryable()` on the `Report` or the `ProviderError` rather than a hand-kept list of statuses or `ErrorKind`s, mapped to `AppError::Unavailable(error.to_string())` (503): a provider 5xx, 408 or 425, or no reply at all.
 - The 429 arm placed before the retryable arm, because rig marks a 429 retryable too.
-- A final catch-all arm mapped to `AppError::Other` (500), which a `PromptError::Report` rig raised itself reaches.
+- A last arm that maps everything rig does not mark retryable to `AppError::Other` (500), such as `None` from a `retryable(..)` helper or `_ =>`, so `MaxTurns`, `UnknownToolCall`, a filtered or failed turn, a provider 4xx other than 408, 425 and 429, and a `Report` rig raised itself all answer 500.
 - The provider's message logged, never sent: the 500 and 503 bodies stay the existing constants.
 - A test asserting that a provider outage is answered 503.
 - A test asserting that the error body does not contain the provider's message.

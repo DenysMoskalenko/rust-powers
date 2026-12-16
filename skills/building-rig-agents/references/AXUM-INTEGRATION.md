@@ -173,7 +173,9 @@ Every such hook stops with the one constant, `DECLINED`, because rig raises `Can
 for its own failures too (a lost prompt, a driver protocol violation, a tool round with no
 results), and those are faults. A dependency that is down stays a 503 even when it ends the run
 through `Cancelled`: a hook whose own check failed stops with `UNAVAILABLE`, and rig's
-`dynamic_context` says only in its message that the vector store failed. The 429 is surfaced as
+`dynamic_context` says only in its message that the vector store failed. When that check is a
+model call, it is down only if `retryable(&error)` says so; a revoked key or an unknown model
+stops with any other reason and lands on the 500 row, as it would for the main model. The 429 is surfaced as
 a 429, with the wait the provider asked for when it names one, so clients back off instead of
 retrying into the same limit; it is matched before the retryable row, because rig marks a rate
 limit retryable too. A spent quota or billing limit is a 429 as well, but rig does not mark it
@@ -265,7 +267,7 @@ pub struct ChatResponse {
 /// The reason every policy hook in this service stops a run with, as in
 /// `CompletionCallAction::stop(DECLINED)`. rig raises `Cancelled` for its
 /// own failures too, so the reason is how `agent_error` tells a refusal from a fault.
-/// A hook that could not decide, say because its moderation call failed, stops
+/// A hook that could not decide because its moderation backend is down stops
 /// with `UNAVAILABLE` instead: that is an outage, not a refusal.
 pub const DECLINED: &str = "declined by policy";
 
