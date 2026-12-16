@@ -109,6 +109,7 @@ const MODEL: &str = openai::GPT_6_SOL;
 
 /// The macro generates a tool type named after the function in `PascalCase`: `Subtract`.
 #[rig::rig_tool(description = "Subtract y from x")]
+#[expect(clippy::unused_async, reason = "awaits nothing")]
 async fn subtract(x: i32, y: i32) -> Result<i32, ToolExecutionError> {
     Ok(x - y)
 }

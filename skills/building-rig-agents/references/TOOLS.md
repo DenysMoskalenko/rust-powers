@@ -27,6 +27,7 @@ For most tools, skip the trait entirely.
 use rig::tool::ToolExecutionError;
 
 #[rig::rig_tool(description = "Perform basic arithmetic operations")]
+#[expect(clippy::unused_async, reason = "awaits nothing")]
 async fn calculator(x: i32, y: i32, operation: String) -> Result<i32, ToolExecutionError> {
     match operation.as_str() {
         "add" => Ok(x + y),

@@ -129,14 +129,16 @@ where
 ```
 
 Wire it with a `keys: Keys` field in `AppState` and `impl FromRef<AppState> for Keys`, and
-document the route with `security(("bearer" = []))`. Never reveal which half failed: an expired
-token, a bad signature and a missing header are all `AppError::Unauthorized`.
+document the route with `security(("bearer" = []))`. That attribute only names the scheme: add
+`modifiers(&SecurityAddon)` to `ApiDoc`, from `openapi.md`, or the document references a scheme it
+never defines. Never reveal which half failed: an expired token, a bad signature and a missing
+header are all `AppError::Unauthorized`.
 
-`Keys::new` runs once in `main.rs`, as `Keys::new(&settings.auth.jwt_secret, ttl_secs)?`, so a
-secret under 32 bytes stops the process at startup instead of signing tokens that can be
-brute-forced. The template's placeholder secrets (`.env.example`, `test_app()`) are long enough;
-in a project whose placeholders are shorter, lengthen them in the change that adds `Keys` to
-`AppState`.
+`Keys::new` runs once in `main.rs`, as
+`Keys::new(&settings.auth.jwt_secret, settings.auth.token_ttl_secs)?`, so a secret under 32 bytes
+stops the process at startup instead of signing tokens that can be brute-forced. The template's
+placeholder secrets (`.env.example`, `test_app()`) are long enough; in a project whose placeholders
+are shorter, lengthen them in the change that adds `Keys` to `AppState`.
 
 `Validation` also carries `leeway`, `validate_nbf`, `aud`, `iss`, `required_spec_claims` and
 `reject_tokens_expiring_in_less_than`. `validate_aud` defaults to `true` with `aud: None`,
@@ -147,7 +149,7 @@ call.
 
 `Claims { sub, exp }` is the minimum for a first-party HS256 token. There is no `iat` for audit,
 no `nbf`, and no `jti`, so a token cannot be revoked before it expires; keep the TTL short
-(`ttl_secs` is a field added to `AuthSettings`) and
+(`token_ttl_secs` is a field added to `AuthSettings`) and
 add `jti` plus a denylist only when revocation becomes a requirement.
 
 ## Guarding a subtree

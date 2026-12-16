@@ -171,7 +171,7 @@ Measured on the scaffold (macOS arm64), the costs besides creating the database:
 | Cost | Cause | Remedy |
 |---|---|---|
 | ~0.2 s, every test | the first `build_router` in a process installs the Prometheus recorder, whose quanta clock calibrates then, and nextest runs one test per process | none inside the recorder, which calls `Clock::new()` itself; leaving the metrics layer out of tests is `axum-service`'s call |
-| ~0.2 s per 170k files beside the test binary, macOS | `reqwest::Client::new()` reads the system proxy settings, and that lists the binary's directory; a long-lived `target/debug/deps` grows past 100k | build test clients with `.no_proxy()`, as `test_app()` does |
+| ~0.2 s per 170k files beside the test binary, macOS | `reqwest::Client::new()` reads the system proxy settings, and that lists the binary's directory; before cargo 1.100, `target/debug/deps` grew past 100k | build test clients with `.no_proxy()`, as `test_app()` does |
 
 The per-run template, its clone and cleanup are `sea-orm-postgres`'s.
 

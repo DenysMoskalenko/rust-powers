@@ -1027,7 +1027,9 @@ pub async fn test_app_with_model(model: impl Into<DynModel<Completion>>) -> Test
     // and unused, because the agent below is built from `model`, not from a client...
     let state = AppState {
         // ...db, settings, clock, http unchanged...
-        // Same `Agent` type as production: the model is erased at `AgentBuilder::new`.
+        // Same `Agent` type as production: the model is erased at `AgentBuilder::new`. An
+        // agent with tools, hooks or memory needs them here too: share one function that
+        // adds them with `build_agent`, or tests run an agent production does not have.
         agent: Arc::new(AgentBuilder::new(model).name("chat").build()),
     };
     // ...`TestServer::new(build_router(state.clone()))` and the `TestApp` as before...
@@ -1036,7 +1038,8 @@ pub async fn test_app_with_model(model: impl Into<DynModel<Completion>>) -> Test
 
 A test then reads `let app = common::test_app_with_model(MockCompletionModel::from_turns([
 MockTurn::error("api key sk-live-42 is invalid")])).await;` and posts to `app.server` like
-any other; `common::test_app()` keeps every existing test green.
+any other; `common::test_app()` keeps the API tests green. The unit tests in `src/config.rs` need
+the three `APP__AGENT__*` keys too, in the map their `settings()` helper builds.
 
 ## OpenTelemetry
 

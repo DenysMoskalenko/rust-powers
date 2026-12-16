@@ -247,7 +247,8 @@ HTTP and stays there.
 A `TimedOut` publish has an unknown outcome: the client keeps it buffered and sends it after the
 reconnect, so a caller that retries its 503 publishes twice. When the caller may retry, derive
 `event_id` from something the retry repeats, such as its `Idempotency-Key`, or write an outbox row
-instead.
+instead. An event that announces a database write always takes the outbox: the row stays committed
+when this publish fails, and nothing sends the event later.
 
 ```rust
 // In a handler: the map is the only place NATS meets HTTP.

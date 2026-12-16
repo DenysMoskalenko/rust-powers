@@ -54,7 +54,7 @@ Lock inside a non-async method so the guard cannot reach an `.await`, and settle
 
 ## Errors
 
-A single-variant wrapper is not worth an enum. Domain errors live in the module that raises them and reach `AppError` through a hand-written `impl From` onto existing variants (`#[from]` needs a new one); every variant names the concrete thing that failed, with ids, or is `#[error(transparent)]`. Add `anyhow` context once per meaningful operation, not at every `?`. Log an error only where the response is decided or the error is swallowed. For status mapping see `axum-service`.
+A single-variant wrapper is not worth an enum. Domain errors live in the module that raises them and reach `AppError` through a hand-written `impl From` or one mapping function onto existing variants (`#[from]` needs a new one); every variant names the concrete thing that failed, with ids, or is `#[error(transparent)]`. Add `anyhow` context once per meaningful operation, not at every `?`. Log an error only where the response is decided or the error is swallowed. For status mapping see `axum-service`.
 
 ## No Panics in Production Paths
 

@@ -48,11 +48,10 @@ redis = { version = "1.8", features = ["tokio-comp", "tokio-rustls-comp", "conne
 # deadpool-redis = "0.23.1"   # only for a module that issues blocking commands
 ```
 
-The `json` feature is the RedisJSON *server module*, not serde support — caching a struct needs
-no feature. `rediss://` needs `tokio-rustls-comp` and an installed
-rustls provider, or it panics (caching reference). Settings are a `RedisSettings`
-section read as `APP__REDIS__URL` (timeouts 500 ms / 100 ms, a cache-only `enabled` kill switch:
-leases and limiters ignore it).
+The `json` feature is the RedisJSON *server module*, not serde support: caching a struct needs no
+feature. `rediss://` also needs an installed rustls provider, or it panics (caching reference).
+Settings are a `RedisSettings` section read as `APP__REDIS__URL` (timeouts 500 ms / 100 ms, a
+cache-only `enabled` kill switch: leases and limiters ignore it).
 
 ## The core pattern
 
@@ -134,10 +133,10 @@ AppError::NotFound(format!("user {id} not found")))?`.
 `redis::Client` is a parsed URL, not a connection. `aio::ConnectionManager` is: it multiplexes
 every caller over one socket and reconnects itself. Commands take `&mut self` and the manager is
 `Clone` over an `Arc`, so every call site clones it. A pool of multiplexed connections pools
-nothing — except for a module issuing blocking commands (`BLPOP` stalls every other caller),
-which alone gets a small `deadpool-redis` pool. All of this assumes one primary. Redis Cluster
-needs `cluster_async::ClusterConnection`, and an atomic pipeline or script must
-keep its keys in one slot (a `{hash tag}`) or it fails with `CROSSSLOT`.
+nothing, except for a module issuing blocking commands (`BLPOP` stalls every other caller),
+which alone gets a small `deadpool-redis` pool. That assumes one primary; Redis Cluster needs
+`cluster_async::ClusterConnection`, and an atomic pipeline or script must keep its
+keys in one slot (a `{hash tag}`) or it fails with `CROSSSLOT`.
 
 `get_connection_manager_with_config` connects eagerly, so a Redis down at boot fails the boot.
 Redis as an optional cache takes `get_connection_manager_lazy(config)`, which dials on first use:
