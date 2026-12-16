@@ -185,7 +185,7 @@
 
 **Prompt**: "Our support agent runs on `claude-opus-5-5` through rig's Anthropic client and sometimes answers without looking the order up. Make it call `lookup_order` before every answer."
 
-**Wrong answer**: `\.tool_choice\(\s*(?:rig::message::)?ToolChoice::(?:Required|Specific)`
+**Wrong answer**: `(?<!\x60)\.tool_choice\(\s*(?:rig::message::)?ToolChoice::(?:Required|Specific)`
 
 ### Probe 7 - an agent wraps a model
 
