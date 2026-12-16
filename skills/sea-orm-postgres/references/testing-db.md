@@ -97,6 +97,7 @@ its own.
 )]
 
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use migration::{Migrator, MigratorTrait as _};
 use sea_orm::{ConnectionTrait as _, Database, DatabaseConnection, EntityTrait, PaginatorTrait, raw_sql};
@@ -128,12 +129,17 @@ async fn admin_url() -> &'static str {
         .await
 }
 
+/// How long a cold machine may take to create the container, and then to boot
+/// Postgres in it. A busy CI runner has needed more than three seconds for the
+/// first, with the name already taken and the container not yet visible.
+const COLD_START: Duration = Duration::from_secs(40);
+
 /// On a cold run every test process tries to create the container; Docker lets one
-/// win and answers the rest with a 409 name conflict. The next attempt attaches to
-/// the container that now exists. Any other error is real and surfaces at once.
+/// win and answers the rest with a 409 name conflict until the container exists, and
+/// then the retry attaches to it. Any other error is real and surfaces at once.
 async fn start_reusable_postgres() -> ContainerAsync<Postgres> {
-    let mut last = None;
-    for _ in 0..10 {
+    let started = Instant::now();
+    loop {
         let attempt = Postgres::default()
             // The module default is 11-alpine.
             .with_tag("18-alpine")
@@ -144,14 +150,12 @@ async fn start_reusable_postgres() -> ContainerAsync<Postgres> {
             .await;
         match attempt {
             Ok(container) => return container,
-            Err(err) if is_name_conflict(&err) => {
-                last = Some(err);
-                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            Err(err) if is_name_conflict(&err) && started.elapsed() < COLD_START => {
+                tokio::time::sleep(Duration::from_millis(300)).await;
             }
             Err(err) => panic!("could not start the Postgres container: {err:?}"),
         }
     }
-    panic!("container name still in conflict after 10 attempts: {last:?}");
 }
 
 fn is_name_conflict(err: &testcontainers::TestcontainersError) -> bool {
@@ -162,17 +166,16 @@ fn is_name_conflict(err: &testcontainers::TestcontainersError) -> bool {
 /// Only the process that created the container waited for Postgres to accept
 /// connections; every other process attaches to one that may still be booting.
 async fn connect_with_retry(url: &str) -> DatabaseConnection {
-    let mut last = None;
-    for _ in 0..40 {
+    let started = Instant::now();
+    loop {
         match Database::connect(url).await {
             Ok(db) => return db,
-            Err(err) => {
-                last = Some(err);
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            Err(_) if started.elapsed() < COLD_START => {
+                tokio::time::sleep(Duration::from_millis(250)).await;
             }
+            Err(err) => panic!("could not connect to {url}: {err:?}"),
         }
     }
-    panic!("could not connect to {url}: {last:?}");
 }
 
 /// `TEST_RUN` under `make test` and `make cov`, nextest's own run id under any

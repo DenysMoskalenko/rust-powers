@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RUN = ROOT / "evals" / ".run"
+MARKER = ".generated-by-build-eval-cases"
 CASES = RUN / "cases"
 FIXTURES = RUN / "fixtures"
 SCAFFOLD = "skills/rust-scaffolding/assets/app"
@@ -196,24 +197,31 @@ def build_skill(skill: str) -> int:
     return count
 
 
-def main() -> None:
+def clear(directory: Path) -> None:
+    """Delete an earlier run except every `results/`, which holds billed model output."""
+    for child in directory.iterdir():
+        if child.is_symlink() or not child.is_dir():
+            child.unlink()
+        elif child.name != "results":
+            clear(child)
+            if not any(child.iterdir()):
+                child.rmdir()
+
+
+def generate(out: Path) -> None:
     global RUN, CASES, FIXTURES
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=RUN, help="plugin root to write (default: evals/.run)")
-    RUN = parser.parse_args().out.resolve()
-    CASES, FIXTURES = RUN / "cases", RUN / "fixtures"
-    results = CASES / "results"
-    kept = RUN.parent / ".results-keep"
-    if results.is_dir():
-        shutil.move(results, kept)
-    shutil.rmtree(RUN, ignore_errors=True)
-    (RUN / ".claude-plugin").mkdir(parents=True)
+    if out.exists() and out != RUN and not (out / MARKER).is_file():
+        raise SystemExit(f"{out} exists and this script did not generate it; choose an unused path")
+    RUN, CASES, FIXTURES = out, out / "cases", out / "fixtures"
+    RUN.mkdir(parents=True, exist_ok=True)
+    clear(RUN)
+    (RUN / MARKER).touch()
+    (RUN / ".claude-plugin").mkdir()
     shutil.copy2(ROOT / ".claude-plugin" / "plugin.json", RUN / ".claude-plugin" / "plugin.json")
     shutil.copytree(ROOT / "skills", RUN / "skills", ignore=shutil.ignore_patterns("target", ".DS_Store"))
+    shutil.copytree(ROOT / "evals" / "artifacts", RUN / "artifacts", dirs_exist_ok=True)
     build_fixtures()
-    CASES.mkdir()
-    if kept.is_dir():
-        shutil.move(kept, results)
+    CASES.mkdir(exist_ok=True)
     skills = sorted(d.name for d in (ROOT / "skills").iterdir() if (ROOT / "evals" / f"{d.name}.md").is_file())
     total = 0
     for skill in skills:
@@ -221,6 +229,12 @@ def main() -> None:
         total += n
         print(f"{skill}: {n} cases")
     print(f"{total} cases in {CASES}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=RUN, help="plugin root to write (default: evals/.run)")
+    generate(parser.parse_args().out.resolve())
 
 
 if __name__ == "__main__":

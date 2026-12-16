@@ -39,21 +39,23 @@ bounded by its own `expires`.
 
 ## Declaring a stream
 
-Streams are declared at startup, from the service that owns the subjects, and never from a
-consumer. Three calls, three behaviours:
+The service that owns the subjects declares its streams; a service that only consumes them opens
+the existing stream with `get_stream`. Three calls, three behaviours:
 
 - `get_or_create_stream(config)` creates the stream or returns the existing one **without
   touching its config**: a retention or subject change in source keeps running with yesterday's
   settings, silently. The right call when the service does not own the stream's shape.
 - `create_stream(config)` is idempotent for the same config and fails with `code 400, err 10058:
   stream name already in use with a different configuration` on a changed one — the drift check.
-  The owning service uses it when a silent mismatch is worse than a failed deploy.
+  The owning service uses it when a silent mismatch is worse than a stopped worker: the refusal
+  repeats in the worker's error log while readiness stays green, so alert on that log.
 - `create_or_update_stream(config)` pushes the new config, widening or narrowing subjects under a
   running consumer; it returns `Info`, so follow it with `get_stream(name)` for the handle.
 
-Startup must survive the first call timing out: with `retry_on_initial_connect()` the client may
-still be connecting, and the request fails with `TimedOut` after `request_timeout`. Retry with
-backoff (the startup code in the service-integration reference does).
+The first call may time out: with `retry_on_initial_connect()` the client may still be connecting,
+and the request fails with `TimedOut` after `request_timeout`. Declare the stream in the worker,
+which retries with capped backoff, never in `main` before HTTP serves (the startup code in the
+service-integration reference).
 
 Two subjects lists that overlap across two streams make a publish ambiguous and the server rejects
 the second stream, so subject ownership is exclusive per stream.
@@ -74,7 +76,8 @@ pub fn context(client: async_nats::Client) -> Context {
     jetstream::new(client)
 }
 
-/// Called once at startup by the service that owns `orders.>`.
+/// Called by the worker of the service that owns `orders.>`, on every attempt
+/// to open its consumer.
 pub async fn ensure_stream(ctx: &Context) -> anyhow::Result<stream::Stream> {
     Ok(ctx
         .get_or_create_stream(stream::Config {
@@ -147,8 +150,8 @@ pub async fn publish(ctx: &Context, order_id: &str, event_id: &str) -> anyhow::R
 }
 
 /// `StreamNotFound` is what "no responders" looks like on a `JetStream` publish:
-/// nothing is capturing that subject, usually because startup did not run
-/// `ensure_stream` or the subject has a typo.
+/// nothing is capturing that subject, usually because the worker has not got
+/// through `ensure_stream` yet or the subject has a typo.
 pub fn classify(err: &jetstream::context::PublishError) -> &'static str {
     match err.kind() {
         PublishErrorKind::StreamNotFound => "no stream captures this subject",

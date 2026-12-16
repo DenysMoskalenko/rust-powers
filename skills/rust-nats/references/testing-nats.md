@@ -671,5 +671,6 @@ async fn kv_put_get_update_and_watch() {
 
 The compose `nats` service (`nats:2.14-alpine` with `-js`, healthcheck on `:8222/healthz`) and the
 CI `services:` entry live in `rust-tooling`'s optional-services block, next to Redis. The contract
-this side needs is only that both export `TEST_NATS_URL`, so no test talks to Docker there; the
-container above is the fallback for a machine without either.
+this side needs is only that both export `TEST_NATS_URL`; the container above is the fallback for a
+machine without either. A test that runs the worker itself starts its own container, because the
+worker's stream and consumer names are fixed.

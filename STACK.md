@@ -409,9 +409,11 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 unmaintained = "workspace"   # a scope, not a level: all | workspace | transitive | none
 unsound = "all"
 yanked = "deny"
-# Explicit and empty: an advisory is only ever waived here, with its RUSTSEC id
-# and a reason, so the waiver stays reviewable.
-ignore = []
+# An advisory is only ever waived here, with its RUSTSEC id and a reason, so
+# the waiver stays reviewable.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known flaw; sea-orm 2.0 has no jiff feature to move to" },
+]
 
 [licenses]
 confidence-threshold = 0.93
@@ -513,7 +515,8 @@ pub enum AppError {
 | Rocket | still the 2023 0.5 line (0.5.2, October 2026, is a patch); not tower-based, so tower-http and the OTel middleware do not apply | axum |
 | Poem | no release in 15 months | axum |
 | garde + axum-valid | fine, 7x smaller community | validator + `Valid<T>` |
-| jiff | better API, but sqlx bridge is a small separate crate | chrono |
+| time | sea-orm 2.0 has a `with-time` feature, but moving now means a second migration once it supports jiff | chrono |
+| jiff | better API, and what chrono's maintainer recommends since winding chrono down (RUSTSEC-2026-0543), but sea-orm 2.0 has no jiff feature and the sqlx bridge is a small separate crate | chrono, with the advisory waived in `deny.toml`; move when sea-orm supports jiff |
 | figment, envy | no release in 2+ years / dead | config |
 | mise, just | extra tools; Makefile is enough | Makefile + rust-toolchain.toml |
 | cargo-audit | covered by cargo-deny | cargo-deny |

@@ -603,10 +603,9 @@ alone, or two clients that send the same value get each other's stored response.
 a short in-flight TTL, a 24 h result TTL — is `rust-redis`'s; this file owns only the contract.
 
 That storage dedups retries and replays the answer; it does not make the effect atomic with the
-record of it, so the contract fits an effect that survives being repeated — an outbound call
-forwarding the same key, deduplicated by the provider. An effect that is a database write writes
-its idempotency row in the same transaction as the write instead (`sea-orm-postgres`), and needs
-none of this.
+record of it. An outbound effect that is not safe to repeat therefore needs the provider to
+deduplicate it, by a stable key scoped to the caller and the operation. A database write needs none
+of this: put its idempotency row in the same transaction as the write (`sea-orm-postgres`).
 
 ## Outbound HTTP
 

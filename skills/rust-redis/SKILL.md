@@ -2,7 +2,7 @@
 name: rust-redis
 description: "Use when caching or coordinating through Redis in an axum service with redis-rs — ConnectionManager setup, cache-aside and TTLs, serde values, invalidation, SCAN over KEYS, pipelines, Lua scripts, distributed locks and leases, rate limiting as an axum layer, idempotency keys, testcontainers Redis. Also for Connection refused, NOSCRIPT, WRONGTYPE, the trait bound FromRedisValue is not satisfied, multiple applicable items in scope. Not for pub/sub, queues or events (rust-nats), nor transactional exclusion with advisory locks (sea-orm-postgres)."
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Redis with redis-rs
@@ -209,13 +209,14 @@ traffic. Its slot in the stack and `into_make_service_with_connect_info` are `ax
 
 Idempotency implements `axum-service`'s contract, keyed per caller
 (`app:v1:idem:{subject}:{Idempotency-Key}`): with the raw header as the key, two clients sending
-the same value get each other's stored response. The claim is `SET key marker NX EX ttl`, the
-TTL above `REQUEST_TIMEOUT` by a margin (45 s over the scaffold's 30), or a slow first attempt is
-re-run while it runs; a failed effect releases the claim; `store` writes fingerprint + response
-(never the body) with its own 24 h `EX`, and its failure after the effect still returns the
-success. Redis dedups retries and replays the answer; it does not make the effect atomic with the
-record, so the effect must be an outbound call carrying the same key, never a bare database
-write. For a create, the unique index is the idempotency key. A revoked token is one key per
+the same value get each other's stored response. The claim is `SET key marker NX EX ttl`: a fresh
+owner token in the marker, the TTL above `REQUEST_TIMEOUT` by a margin (45 s over 30), or a slow
+first attempt is re-run. Both endings compare that marker in Lua: a failed effect releases the
+claim; `store` writes fingerprint + response (never the body) for 24 h, and its failure after the
+effect still returns the success. The effect is not atomic with
+the record, so it must be an outbound call the provider deduplicates, never a bare database write.
+Send the provider a hash of caller, operation and client key: raw headers collide across
+customers. For a create, the unique index is the idempotency key. A revoked token is one key per
 `jti`, TTL its lifetime.
 
 ## Observability and testing

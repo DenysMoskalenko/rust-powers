@@ -419,8 +419,8 @@ pub async fn run(consumer: PullConsumer) -> anyhow::Result<()> {
 use std::time::Duration;
 
 use async_nats::jetstream::{
+    self,
     consumer::{AckPolicy, PullConsumer, pull},
-    stream,
 };
 use tokio::time::Instant;
 use tokio_stream::StreamExt as _;
@@ -433,11 +433,11 @@ const HEALTHY: Duration = Duration::from_secs(60);
 
 /// Never returns on its own: a NATS outage, a deleted consumer and a missed
 /// heartbeat are all "reopen after a pause", never "give up".
-pub async fn run_forever(stream: stream::Stream, durable: String) -> ! {
+pub async fn run_forever(ctx: jetstream::Context, durable: String) -> ! {
     let mut backoff = FIRST_PAUSE;
     loop {
         let opened = Instant::now();
-        let result = match ensure_consumer(&stream, &durable).await {
+        let result = match ensure_consumer(&ctx, &durable).await {
             Ok(consumer) => consume_until_error(consumer).await,
             Err(err) => Err(err),
         };
@@ -472,8 +472,10 @@ async fn consume_until_error(consumer: PullConsumer) -> anyhow::Result<()> {
     }
 }
 
-async fn ensure_consumer(stream: &stream::Stream, durable: &str) -> anyhow::Result<PullConsumer> {
-    Ok(stream
+async fn ensure_consumer(ctx: &jetstream::Context, durable: &str) -> anyhow::Result<PullConsumer> {
+    Ok(ctx
+        .get_stream("ORDERS")
+        .await?
         .get_or_create_consumer(
             durable,
             pull::Config {

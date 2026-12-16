@@ -89,7 +89,8 @@ A branch has two parts and only one of them can be cut short. The future before 
 
 | Need | Use |
 |---|---|
-| A fixed set of operations, all must finish | `tokio::try_join!` |
+| A fixed set of operations, all must finish | `tokio::join!`, then check each `Result` |
+| The same, but the first error makes the rest pointless | `tokio::try_join!` — returns early and drops the unfinished futures |
 | A dynamic number of tasks, results as they finish | `JoinSet` — dropping it aborts the rest |
 | A deadline on one operation | `tokio::time::timeout`, before reaching for `select!` |
 | Broadcast "stop" to many tasks | a `tokio::sync::watch` channel |

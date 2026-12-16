@@ -107,7 +107,11 @@ Pass options through `EVAL_ARGS`, for example
 `make evals EVAL_ARGS="--model claude-opus-5-5 --tag rust-nats"`. Each case is tagged with its
 skill and one of `trigger`, `eval` or `probe`. Results land in `evals/.run/cases/results/`;
 `python3 scripts/summarize_evals.py <result.json>...` turns `--json` output into the per-case
-summary kept in `maintenance/`.
+summary kept in `maintenance/`. A run whose paid graders were skipped, or that failed before it was
+graded, is left out of the mean and counted in the last column; an arm with no graded run has no Δ.
+
+A rebuild replaces everything under `evals/.run/` except the `results/` directories. `--out` takes
+an unused path or one this script made before.
 
 Costs and limits, from the September 2026 run on Opus 5.5 (`maintenance/eval-results-2026-09-23.md`):
 
@@ -117,3 +121,29 @@ Costs and limits, from the September 2026 run on Opus 5.5 (`maintenance/eval-res
   replies over 15 KB. Before you act on a small Δ, re-grade with `--judge-model sonnet`, and
   keep each Must line a single requirement that can be checked on its own.
 - Trigger cases don't need a baseline arm: pass `--ablation none --tag trigger`.
+
+## Grading files from an editable run
+
+The regular suite only reads replies, so nothing in it proves that the code compiles. Two opt-in
+cases under `artifacts/` let the agent write files: `rust-scaffolding.artifact` scaffolds a
+hyphenated `library-svc`, and `axum-service.artifact` adds a route to a small service with its own
+error type and tuned limit, which must both survive. Neither has been run on a model yet.
+
+After the usual approval of case, arms and cost cap, run one case and keep its workspaces:
+
+```bash
+python3 scripts/build_eval_cases.py
+claude plugin eval evals/.run --eval-dir artifacts --case axum-service.artifact \
+  --runs 1 --ablation with-without --scaffold --keep-temp --allow-tools Write Edit \
+  --max-cost-usd "$CAP" --no-publish
+```
+
+`rust-scaffolding.artifact` also needs `Bash` in `--allow-tools`, and `--ablation none`: its grader
+checks for the template's own files and names, which no baseline could guess. The regex grader inside each case
+is only a smoke signal. The result comes from building the directory that `--keep-temp` printed
+for each arm, which runs the agent's code, so use a sandbox:
+
+```bash
+python3 scripts/grade_eval_workspace.py existing "$WORKSPACE"
+python3 scripts/grade_eval_workspace.py greenfield "$WORKSPACE"   # needs Docker or TEST_DATABASE_URL
+```

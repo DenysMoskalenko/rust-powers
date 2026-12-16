@@ -2,7 +2,7 @@
 name: rust-nats
 description: "Use when publishing or consuming NATS messages, or when events or background work must survive a restart — event bus, pub/sub or durable work queue on async-nats: subjects, request-reply, queue groups, JetStream streams and durable pull consumers, Nats-Msg-Id deduplication, ack, nak and term, dead-letter and poison messages, KV buckets, flaky NATS tests under nextest. Also for no responders, consumer deleted, timed out, MAX_DELIVERIES. Not for Redis caching (rust-redis), nor the readiness endpoint itself (axum-service)."
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
 # NATS with async-nats
@@ -66,7 +66,6 @@ use async_nats::jetstream::{
     AckKind, Context,
     consumer::{AckPolicy, pull},
     message::PublishMessage,
-    stream,
 };
 use tokio_stream::StreamExt as _;
 
@@ -82,8 +81,10 @@ pub async fn publish_order_placed(ctx: &Context, order_id: &str, event_id: &str)
 
 /// Returns at the first `Err` item; the caller's loop backs off, rebuilds the
 /// consumer and calls again.
-pub async fn consume_until_error(stream: &stream::Stream) -> anyhow::Result<()> {
-    let consumer = stream
+pub async fn consume_until_error(ctx: &Context) -> anyhow::Result<()> {
+    let consumer = ctx
+        .get_stream("ORDERS")
+        .await?
         .get_or_create_consumer(
             "billing",
             pull::Config {
@@ -133,8 +134,8 @@ per process.
 Four `ConnectOptions` are not defaults and must be set: `.name("service")`,
 `.request_timeout(Some(2 s))` (the default 10 s is the whole outbound-HTTP budget and bounds every
 JetStream API call), `.retry_on_initial_connect()` (without it a NATS that boots second crash-loops
-the pod; with it the first JetStream call may `TimedOut`, so the startup stream declaration
-retries) and `.event_callback(..)` to log `Connected`, `Disconnected`, `SlowConsumer`. Auth:
+the pod) and `.event_callback(..)` to log `Connected`, `Disconnected`, `SlowConsumer`. The client
+may start pending, so the worker, not `main`, declares the stream and retries until shutdown. Auth:
 `.token(..)`, `with_credentials_file(..)`, `with_nkey(..)`.
 
 ## Subjects and publish
@@ -149,15 +150,15 @@ Core `publish` returns once the bytes are queued locally; during an outage it st
 On `send_publish`, `message_id` sets `Nats-Msg-Id`; a repeat
 inside the stream's `duplicate_window` (2 min default) returns the original sequence with
 `duplicate: true`. During an outage the second await fails with `TimedOut` after the context
-timeout (5 s). `jetstream::context::Publish` is deprecated since 0.44 and fails `-D warnings`.
+timeout (5 s), yet the buffered message goes out on reconnect. `jetstream::context::Publish` is deprecated since 0.44 and fails `-D warnings`.
 
 An event that must match a database write goes through an outbox row committed with the write,
 relayed by a worker (`sea-orm-postgres`).
 
-Streams are declared at startup by the service that owns the subjects: `get_or_create_stream`
+Streams are declared by the service that owns the subjects: `get_or_create_stream`
 returns an existing stream untouched, `create_stream` fails on a changed config (err 10058),
 `create_or_update_stream` reconciles. A stream managed as infrastructure-as-code (NACK, Terraform)
-is not redeclared at startup. At a limit the default `DiscardPolicy::Old` drops the oldest
+is opened with `get_stream`. At a limit the default `DiscardPolicy::Old` drops the oldest
 message: size a `Limits` stream so `max_age` outlasts the slowest consumer's lag.
 `DiscardPolicy::New` refuses the publish (503) and fits only `WorkQueue` retention, where an ack
 frees room: a full `Limits` stream would refuse every publish until `max_age` passes.
@@ -178,7 +179,7 @@ work and tests. `messages()` yields a typed `MessagesError`; `fetch()`, `ack()`,
 `ack_with()` and `info()` return `async_nats::Error`, a boxed `dyn Error` that needs
 `.map_err(|err| anyhow::anyhow!(err))?`.
 
-The handler is a plain function from a typed event to an `Outcome` — `Done`, `Retry(delay)`,
+The handler maps a typed event to an `Outcome` — `Done`, `Retry(delay)`,
 `Unavailable`, `Poison(reason)` — and the loop acks:
 
 | Outcome | Call | Note |
@@ -193,7 +194,7 @@ The copy carries the payload, the headers that are not `Nats-*`, the origin and 
 `Nats-Msg-Id`; a forwarded `Nats-Expected-Stream` makes the DLQ stream refuse it. `Term` alone
 fires `MSG_TERMINATED`, not `MAX_DELIVERIES`. Past `max_deliver` the server fires
 `$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.<stream>.<consumer>` on the next delivery attempt; one
-stream capturing `dlq.orders.>` and that advisory is the DLQ.
+stream capturing `dlq.orders.>` and that advisory is the DLQ, declared before the consumer.
 
 Trouble arrives as `Err` items: after `ConsumerDeleted` the stream ends; after `NoResponders`
 (consumer gone), `MissingHeartbeat` or `Pull` it stays pending; either way the outer loop
@@ -227,16 +228,15 @@ site (`.map_err(messaging_error)?`) onto the canonical variants — `AppError` i
 
 ## Readiness
 
-`/health/ready` is `axum-service`'s: it returns `{ "status", "checks": { .. } }` and the status
-rule. This skill may add one entry, `"messaging"`: `Health::Ok` when `client.connection_state()`
+`/health/ready`, its body and its status rule are `axum-service`'s. This skill may add one entry, `"messaging"`: `Health::Ok` when `client.connection_state()`
 is `Connected` (local, no round trip), else `Health::Degraded` — optional, so the probe stays 200.
 Adding it changes the body `tests/api/health.rs` asserts.
 
 ## Envelopes, idempotency, telemetry
 
 One serde JSON struct per subject family with its own `event_id: Uuid`: the `Nats-Msg-Id` on
-publish, and on the consumer side a unique column written in the same transaction as the work, a
-unique violation being `Done` (`sea-orm-postgres`). A decode failure is `Poison`, never `Retry`.
+publish, and on the consumer side a unique column inserted first in the work's transaction, a
+conflict skipping the work and being `Done` (`sea-orm-postgres`). A decode failure is `Poison`, never `Retry`.
 
 `traceparent` rides in the message headers and spans follow the OTel `messaging.*` conventions:
 `references/service-integration.md`. Propagator and exporter

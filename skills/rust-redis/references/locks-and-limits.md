@@ -599,8 +599,8 @@ variant per answer.
 The claim and the check have to be one command, or two concurrent retries both believe they are
 first. `SET key marker NX EX ttl` is that command, with a *short* TTL: a claim never followed by a
 `store` (the pod restarted mid-request) would otherwise block the key for the whole replay window.
-That short TTL is a trade, not a free win - the ceiling below. The result then gets its own 24 h
-`EX`. Store the fingerprint and the response, never the body: it is user data and can be large.
+The result then gets its own 24 h `EX`. Store the fingerprint and the response, never the body: it
+is user data and can be large.
 
 Short means the request timeout plus a margin: 45 s over the scaffold's 30 s `REQUEST_TIMEOUT`.
 At the timeout the handler is cancelled in the middle of the effect, the client is answered 503
@@ -609,28 +609,32 @@ while the provider is still finishing the first call; with the margin the retry 
 and comes back later.
 
 What this buys and what it does not. Redis dedups concurrent retries and replays the stored
-response; it does not make the effect atomic with the record of it. A crash - or a handler slower
-than the claim's TTL - between the effect and `store` lets the claim expire, and the next retry
-gets `Claim::Fresh` and runs the effect a second time. So the effect itself has to tolerate that:
-an outbound call that forwards the same key and is deduplicated by the provider, or an operation
-that is safe to repeat. When the effect is a database write, do not use this at all - write the
-idempotency row in the same transaction as the write, which is `sea-orm-postgres`'s. And `store`
-is an unconditional `SETEX`: a stalled first attempt can overwrite a later attempt's entry,
-harmless while both carry the same provider result, and one more reason `IN_FLIGHT_TTL` stays
-above the request timeout.
+response; it does not make the effect atomic with the record of it. A crash between the effect and
+`store`, or a handler slower than the claim's TTL, lets the claim expire, and the next retry runs
+the effect again. The effect must therefore be safe to repeat, or the provider must deduplicate it: send
+`provider_key`, derived from the verified caller, a fixed operation name and the client's key, on
+every attempt. Forwarding the raw header is not enough: your customers share one merchant account
+at the provider, so two of them sending `Idempotency-Key: 1` collide there.
+When the effect is a database write, do not use this at all - write the idempotency row in the
+same transaction as the write, which is `sea-orm-postgres`'s.
+
+On a live service, changing how the provider key is derived turns a retry that spans the deploy
+into a second payment. Close the endpoint for the clients' retry window, and never run old and new
+pods together.
 
 Two failures have their own rule, and `complete` below applies both. An effect that fails gives
-the claim back (`release`): nothing is in flight any more, and without the release every retry is
-answered 409 until the TTL although no attempt is running. A `store` that fails after the effect
-succeeded is logged and counted, and the request still answers with the success: a 503 there
-reports a completed charge as a failure. The claim then expires by itself and a later retry
-re-runs the effect, which the provider deduplicates.
+the claim back (`release`): without it every retry is answered 409 until the TTL although no
+attempt is running. A `store` that fails after the effect succeeded is logged and counted, and the
+request still answers with the success: a 503 there reports a completed charge as a failure.
+`store` and `release` compare the claim's marker first, and a fresh `owner` makes every attempt's
+marker unique: an attempt that outlived its claim must not replace or free the claim of the retry
+that followed it.
 
 ```toml
 sha2 = "0.11"   # add when needed; already in the lock file through sqlx-postgres, so nothing new compiles
 ```
 
-```rust,verify
+```rust,verify,test
 //! src/idempotency.rs - storage for the `Idempotency-Key` contract.
 
 use std::{fmt::Write as _, sync::LazyLock, time::Duration};
@@ -643,6 +647,7 @@ use axum::{
 use redis::{AsyncCommands, ExistenceCheck, SetExpiry, SetOptions, aio::ConnectionManager};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 use validator::{ValidationError, ValidationErrors};
 
 use crate::config::REQUEST_TIMEOUT;
@@ -650,10 +655,7 @@ use crate::error::AppError;
 
 /// How long a claim without a `store` blocks retries: the request timeout plus
 /// a margin, so the retry that follows a timed-out attempt is answered 409
-/// instead of starting a second run beside it. Both ends cost something: the
-/// 24 h result TTL would make one crash mid-request block the key for a day,
-/// and this short TTL instead lets the retry after that crash re-run the
-/// effect - which is why the effect must survive that.
+/// instead of starting a second run beside it.
 pub const IN_FLIGHT_TTL: Duration = REQUEST_TIMEOUT.saturating_add(Duration::from_secs(15));
 /// The replay window. 24 hours is the usual contract.
 pub const RESULT_TTL: Duration = Duration::from_hours(24);
@@ -670,12 +672,15 @@ struct Entry {
     fingerprint: String,
     /// `None` while the first attempt is still running.
     response: Option<StoredResponse>,
+    /// Unique per attempt; `None` once the response is stored.
+    owner: Option<Uuid>,
 }
 
 #[derive(Debug)]
 pub enum Claim {
-    /// This request owns the key: do the work, then call `store`.
-    Fresh,
+    /// This request owns the key while Redis still holds this marker. Pass it
+    /// to `complete`, which does the work and stores or releases.
+    Fresh(String),
     /// Same key, same fingerprint, finished: replay it.
     Replay(StoredResponse),
     /// Same key, first attempt still running: 409, the client retries later.
@@ -694,6 +699,25 @@ pub fn fingerprint(method: &str, target: &str, body: &[u8]) -> String {
     for part in [method.as_bytes(), b"\n", target.as_bytes(), b"\n", body] {
         hasher.update(part);
     }
+    hex_digest(hasher)
+}
+
+/// The key the provider sees: the same on every retry, different for another
+/// caller or operation. The body stays out of it, or a changed body would be a
+/// second payment. Each part is length-prefixed, so `("a", "bc")` and
+/// `("ab", "c")` differ; a digest, so a long header cannot exceed the
+/// provider's length limit.
+#[must_use]
+pub fn provider_key(caller: &str, operation: &str, client_key: &str) -> String {
+    let mut hasher = Sha256::new();
+    for part in [caller, operation, client_key] {
+        hasher.update((part.len() as u64).to_be_bytes());
+        hasher.update(part);
+    }
+    hex_digest(hasher)
+}
+
+fn hex_digest(hasher: Sha256) -> String {
     let mut hex = String::with_capacity(64);
     for byte in hasher.finalize() {
         let _ = write!(hex, "{byte:02x}"); // writing to a String cannot fail
@@ -712,12 +736,17 @@ pub async fn claim(
     let options = SetOptions::default()
         .conditional_set(ExistenceCheck::NX)
         .with_expiration(SetExpiry::EX(IN_FLIGHT_TTL.as_secs()));
+    let marker = encode(&Entry {
+        fingerprint: fingerprint.to_owned(),
+        response: None,
+        owner: Some(Uuid::now_v7()),
+    })?;
     if conn
-        .set_options::<_, _, Option<String>>(key, marker(fingerprint)?, options)
+        .set_options::<_, _, Option<String>>(key, &marker, options)
         .await?
         .is_some()
     {
-        return Ok(Claim::Fresh);
+        return Ok(Claim::Fresh(marker));
     }
     let Some(raw) = conn.get::<_, Option<String>>(key).await? else {
         // Expired between the two commands; the client's retry will claim it.
@@ -733,26 +762,45 @@ pub async fn claim(
     })
 }
 
-/// Replace the marker with the response and start the replay window. An
-/// explicit `EX`, not `KEEPTTL`: the marker's TTL was the short in-flight one.
-#[tracing::instrument(skip_all, fields(db.system = "redis", db.operation = "SETEX"))]
-pub async fn store(
+/// Replaces this attempt's marker with the response and starts the replay
+/// window. An explicit `EX`, not `KEEPTTL`: the marker's TTL was the short
+/// in-flight one.
+static STORE: LazyLock<redis::Script> = LazyLock::new(|| {
+    redis::Script::new(
+        r"if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+          redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+          return 1",
+    )
+});
+
+#[tracing::instrument(skip_all, fields(db.system = "redis", db.operation = "EVALSHA"))]
+async fn store(
     conn: &ConnectionManager,
     key: &str,
+    marker: &str,
     fingerprint: &str,
     response: StoredResponse,
-) -> Result<(), redis::RedisError> {
+) -> Result<bool, redis::RedisError> {
     let entry = encode(&Entry {
         fingerprint: fingerprint.to_owned(),
         response: Some(response),
+        owner: None,
     })?;
-    conn.clone()
-        .set_ex::<_, _, ()>(key, entry, RESULT_TTL.as_secs())
-        .await
+    let stored: bool = STORE
+        .key(key)
+        .arg(marker)
+        .arg(entry)
+        .arg(RESULT_TTL.as_secs())
+        .invoke_async(&mut conn.clone())
+        .await?;
+    if !stored {
+        tracing::warn!("idempotency claim expired before the result could be stored");
+    }
+    Ok(stored)
 }
 
-/// Deletes the key only while it still holds this request's in-flight marker:
-/// a stored response, or another request's claim, is left alone.
+/// Deletes the key only while it still holds this attempt's marker: a stored
+/// response, or another attempt's claim, is left alone.
 static RELEASE: LazyLock<redis::Script> = LazyLock::new(|| {
     redis::Script::new(
         r"if redis.call('GET', KEYS[1]) == ARGV[1] then
@@ -765,12 +813,8 @@ static RELEASE: LazyLock<redis::Script> = LazyLock::new(|| {
 /// Give the claim back after a failed effect. Best effort: when Redis cannot
 /// be reached the claim expires by itself after `IN_FLIGHT_TTL`.
 #[tracing::instrument(skip_all, fields(db.system = "redis", db.operation = "EVALSHA"))]
-pub async fn release(conn: &ConnectionManager, key: &str, fingerprint: &str) {
-    let Ok(marker) = marker(fingerprint) else {
-        return;
-    };
-    let mut conn = conn.clone();
-    let released: Result<i64, _> = RELEASE.key(key).arg(marker).invoke_async(&mut conn).await;
+async fn release(conn: &ConnectionManager, key: &str, marker: &str) {
+    let released: Result<bool, _> = RELEASE.key(key).arg(marker).invoke_async(&mut conn.clone()).await;
     if let Err(e) = released {
         tracing::warn!(error = %e, "idempotency claim not released; it expires by itself");
     }
@@ -785,8 +829,8 @@ pub async fn complete(
     claim: Claim,
     effect: impl AsyncFnOnce() -> Result<StoredResponse, AppError>,
 ) -> Result<Response, AppError> {
-    match claim {
-        Claim::Fresh => {}
+    let marker = match claim {
+        Claim::Fresh(marker) => marker,
         Claim::Replay(stored) => return Ok(reply(stored)),
         Claim::InFlight => return Err(AppError::Conflict("request still in flight".to_owned())),
         Claim::Mismatch => {
@@ -794,39 +838,26 @@ pub async fn complete(
             errors.add("idempotency-key", ValidationError::new("reused for a different request"));
             return Err(errors.into()); // 422
         }
-    }
+    };
     let stored = match effect().await {
         Ok(stored) => stored,
         Err(err) => {
-            release(conn, key, fingerprint).await;
+            release(conn, key, &marker).await;
             return Err(err);
         }
     };
     // The effect happened: a failed `store` is not allowed to report it as a
     // failure. The claim expires and a retry re-runs the effect.
-    if let Err(e) = store(conn, key, fingerprint, stored.clone()).await {
-        not_stored(&e);
+    if let Err(e) = store(conn, key, &marker, fingerprint, stored.clone()).await {
+        metrics::counter!("idempotency_store_errors_total").increment(1);
+        tracing::error!(error = %e, "idempotency result not stored");
     }
     Ok(reply(stored))
-}
-
-fn not_stored(e: &redis::RedisError) {
-    metrics::counter!("idempotency_store_errors_total").increment(1);
-    tracing::error!(error = %e, "idempotency result not stored");
 }
 
 fn reply(stored: StoredResponse) -> Response {
     let status = StatusCode::from_u16(stored.status).unwrap_or(StatusCode::OK);
     (status, Json(stored.body)).into_response()
-}
-
-/// What `claim` writes and `release` compares: the same fingerprint always
-/// encodes to the same string.
-fn marker(fingerprint: &str) -> Result<String, redis::RedisError> {
-    encode(&Entry {
-        fingerprint: fingerprint.to_owned(),
-        response: None,
-    })
 }
 
 fn encode(entry: &Entry) -> Result<String, redis::RedisError> {
@@ -836,29 +867,84 @@ fn encode(entry: &Entry) -> Result<String, redis::RedisError> {
 fn parse_error(e: &serde_json::Error) -> redis::RedisError {
     redis::RedisError::from((redis::ErrorKind::Parse, "idempotency entry", e.to_string()))
 }
+
+#[cfg(test)]
+mod tests {
+    use redis::AsyncCommands;
+    use testcontainers::{ImageExt, runners::AsyncRunner};
+    use testcontainers_modules::redis::{REDIS_PORT, Redis};
+    use uuid::Uuid;
+
+    use super::{Claim, StoredResponse, claim, provider_key, release, store};
+
+    #[test]
+    fn the_provider_key_separates_callers_and_operations() {
+        let key = provider_key("alice", "payments.charge", "1");
+        assert_eq!(key, provider_key("alice", "payments.charge", "1"));
+        assert_ne!(key, provider_key("bob", "payments.charge", "1"));
+        assert_ne!(key, provider_key("alice", "payments.refund", "1"));
+        assert_ne!(provider_key("a", "bc", "1"), provider_key("ab", "c", "1"));
+    }
+
+    /// Connects by itself: `src/` cannot reach the suite's fixture in `tests/`.
+    #[tokio::test]
+    async fn an_expired_attempt_cannot_touch_the_claim_after_it() -> anyhow::Result<()> {
+        let container;
+        let url = if let Ok(url) = std::env::var("TEST_REDIS_URL") {
+            url
+        } else {
+            container = Redis::default().with_tag("8-alpine").start().await?;
+            let port = container.get_host_port_ipv4(REDIS_PORT).await?;
+            format!("redis://{}:{port}", container.get_host().await?)
+        };
+        let mut conn = redis::Client::open(url)?.get_connection_manager().await?;
+        let key = format!("test:{}:idem", Uuid::now_v7());
+        let response = StoredResponse { status: 201, body: serde_json::json!({ "paid": true }) };
+
+        let Claim::Fresh(expired) = claim(&conn, &key, "same").await? else {
+            anyhow::bail!("the key is new");
+        };
+        conn.del::<_, ()>(&key).await?;
+        let Claim::Fresh(current) = claim(&conn, &key, "same").await? else {
+            anyhow::bail!("the first claim is gone");
+        };
+
+        release(&conn, &key, &expired).await;
+        assert!(!store(&conn, &key, &expired, "same", response.clone()).await?);
+        assert!(matches!(claim(&conn, &key, "same").await?, Claim::InFlight));
+        assert!(store(&conn, &key, &current, "same", response).await?);
+        assert!(matches!(claim(&conn, &key, "same").await?, Claim::Replay(r) if r.status == 201));
+        assert!(matches!(claim(&conn, &key, "other").await?, Claim::Mismatch));
+        Ok(())
+    }
+}
 ```
 
 The handler side, with the key scoped to the caller so one client's `Idempotency-Key: 1` cannot
 collide with another's. The claim's error is mapped through `required` (`cache::required`, or
 `redis_errors::required` in a service without a cache module), because a request that promised
-idempotency cannot start without it; `complete` owns every outcome after that:
+idempotency cannot start without it; `complete` owns every outcome after that. The handler takes
+`State`, `AuthUser`, `Uri`, `HeaderMap` and, last, `body: Bytes`, because the fingerprint needs the
+raw bytes and `Valid<T>` consumes them. `Json::from_bytes` does not check `Content-Type`, so this
+route accepts JSON sent as `text/plain` where the others answer 415:
 
 ```rust
+let Json(input) = Json::<NewPayment>::from_bytes(&body)?;
+input.validate()?;
 let header = headers
     .get("idempotency-key")
     .and_then(|v| v.to_str().ok())
     .ok_or_else(|| AppError::BadRequest("Idempotency-Key header is required".to_owned()))?;
 let key = format!("app:v1:idem:{}:{header}", user.0.sub);
 let target = uri.path_and_query().map_or(uri.path(), |target| target.as_str());
-let fingerprint = idempotency::fingerprint(method.as_str(), target, &body);
+let fingerprint = idempotency::fingerprint("POST", target, &body);
 let claim = idempotency::claim(&state.redis, &key, &fingerprint)
     .await
     .map_err(|e| cache::required(e, "idempotency store"))?;
 idempotency::complete(&state.redis, &key, &fingerprint, claim, async || {
-    // The effect forwards the same `header` to the provider as *its* idempotency
-    // key, so the provider collapses a re-run after a lost claim into one charge.
-    // Redis only keeps concurrent retries out and replays the answer.
-    let created = state.payments.charge(&input, header).await?;
+    // Never `header` itself: it is unique per customer, not across the merchant account.
+    let provider_key = idempotency::provider_key(&user.0.sub, "payments.charge", header);
+    let created = state.payments.charge(&input, &provider_key).await?;
     let body = serde_json::to_value(&created).map_err(anyhow::Error::from)?;
     Ok(StoredResponse { status: 201, body })
 })
