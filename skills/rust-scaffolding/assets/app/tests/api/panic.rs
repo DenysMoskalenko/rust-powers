@@ -2,7 +2,6 @@
 //! carrying the request id, on a connection that stays open. The scaffold has no
 //! panicking route, so the layer is wired around one here, in the same order as
 //! `build_router`: request id outside, panic catcher directly inside.
-#![allow(clippy::panic, reason = "the panicking handler is the point")]
 
 use app::REQUEST_ID_HEADER;
 use app::api::request_id;

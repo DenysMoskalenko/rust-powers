@@ -7,11 +7,12 @@
 - [Password hashing with argon2 0.6](#password-hashing-with-argon2-06)
 
 Needs three crates beyond the base set: `axum-extra = { version = "0.12", features = ["typed-header"] }`
-(0.10 is a year stale and does not declare axum 0.8), `jsonwebtoken = { version = "11", features =
-["aws_lc_rs"] }` and, for passwords, `argon2 = "0.6"`. jsonwebtoken 11 needs exactly one crypto backend:
-`aws_lc_rs` is already in the graph through rustls, while `rust_crypto` pulls `rsa`, which cargo-deny
-rejects as RUSTSEC-2023-0071. With neither it compiles, then the first `encode` or `decode` panics with `Could
-not automatically determine the process-level CryptoProvider`.
+(0.10 is a year stale and does not declare axum 0.8), `jsonwebtoken = { version = "12", features =
+["aws_lc_rs"] }` and, for passwords, `argon2 = "0.6"`. jsonwebtoken 12 needs exactly one crypto backend:
+`aws_lc_rs` is already in the graph through rustls, while `rust_crypto` adds `rsa`, `p256`, `p384` and
+`ed25519-dalek`. With neither it compiles, then the first `encode` or `decode` panics with `Could
+not automatically determine the process-level CryptoProvider`. Since 12, `from_secret` returns a `Result`,
+an error for an empty key; on 11 it returns the key itself.
 
 ## Keys, claims and the AuthUser extractor
 
@@ -47,7 +48,7 @@ pub struct Keys {
 }
 
 /// HS256 wants a key at least as long as its 256-bit output (RFC 7518, 3.2).
-/// jsonwebtoken signs with any length, so a short secret is refused here.
+/// jsonwebtoken refuses only an empty key, so a short secret is refused here.
 const MIN_SECRET_BYTES: usize = 32;
 
 impl Keys {
@@ -60,8 +61,8 @@ impl Keys {
             "the JWT secret must be at least {MIN_SECRET_BYTES} bytes for HS256"
         );
         Ok(Self {
-            encoding: EncodingKey::from_secret(bytes),
-            decoding: DecodingKey::from_secret(bytes),
+            encoding: EncodingKey::from_secret(bytes)?,
+            decoding: DecodingKey::from_secret(bytes)?,
             ttl_secs,
         })
     }
@@ -128,14 +129,16 @@ where
 ```
 
 Wire it with a `keys: Keys` field in `AppState` and `impl FromRef<AppState> for Keys`, and
-document the route with `security(("bearer" = []))`. Never reveal which half failed: an expired
-token, a bad signature and a missing header are all `AppError::Unauthorized`.
+document the route with `security(("bearer" = []))`. That attribute only names the scheme: add
+`modifiers(&SecurityAddon)` to `ApiDoc`, from `openapi.md`, or the document references a scheme it
+never defines. Never reveal which half failed: an expired token, a bad signature and a missing
+header are all `AppError::Unauthorized`.
 
-`Keys::new` runs once in `main.rs`, as `Keys::new(&settings.auth.jwt_secret, ttl_secs)?`, so a
-secret under 32 bytes stops the process at startup instead of signing tokens that can be
-brute-forced. The template's placeholder secrets (`.env.example`, `test_app()`) are long enough;
-in a project whose placeholders are shorter, lengthen them in the change that adds `Keys` to
-`AppState`.
+`Keys::new` runs once in `main.rs`, as
+`Keys::new(&settings.auth.jwt_secret, settings.auth.token_ttl_secs)?`, so a secret under 32 bytes
+stops the process at startup instead of signing tokens that can be brute-forced. The template's
+placeholder secrets (`.env.example`, `test_app()`) are long enough; in a project whose placeholders
+are shorter, lengthen them in the change that adds `Keys` to `AppState`.
 
 `Validation` also carries `leeway`, `validate_nbf`, `aud`, `iss`, `required_spec_claims` and
 `reject_tokens_expiring_in_less_than`. `validate_aud` defaults to `true` with `aud: None`,
@@ -146,7 +149,7 @@ call.
 
 `Claims { sub, exp }` is the minimum for a first-party HS256 token. There is no `iat` for audit,
 no `nbf`, and no `jti`, so a token cannot be revoked before it expires; keep the TTL short
-(`ttl_secs` is a field added to `AuthSettings`) and
+(`token_ttl_secs` is a field added to `AuthSettings`) and
 add `jti` plus a denylist only when revocation becomes a requirement.
 
 ## Guarding a subtree

@@ -4,7 +4,7 @@ Read this file when the user wants more than one model call wired together: work
 model routing, multi-agent systems, runtime provider selection, document loading, or an
 interactive REPL.
 
-Verified against `rig` 0.45.0.
+Verified against `rig` 0.47.2.
 
 `MODEL` in a snippet is the model-id binding described under Model ids in SKILL.md.
 
@@ -143,8 +143,7 @@ impl Router {
 }
 ```
 
-This is a genuine simplification over older Rig: the enum-dispatch and provider-registry
-gymnastics the website describes for mixing providers are no longer needed. A
+No enum dispatch or provider registry is needed to mix providers, as older rig required: a
 `HashMap<String, Agent>` can hold an OpenAI agent and an Anthropic agent side by side.
 
 ### Classifying reliably
@@ -367,11 +366,11 @@ say-so.
 
 ## Interactive REPL
 
-`ChatBotBuilder` turns an `Agent` into a terminal REPL — useful for trying an agent
+`ChatBot` turns an `Agent` into a terminal REPL — useful for trying an agent
 locally without writing an input loop.
 
 ```rust,verify
-use rig::integrations::cli_chatbot::ChatBotBuilder;
+use rig::integrations::cli_chatbot::ChatBot;
 use rig::prelude::*;
 use rig::providers::openai::{self, OpenAI};
 const MODEL: &str = openai::GPT_6_SOL;
@@ -383,7 +382,7 @@ async fn main() -> Result<(), anyhow::Error> {
         .preamble("You are a helpful assistant.")
         .build();
 
-    ChatBotBuilder::new().agent(agent).build().run().await?;
+    ChatBot::new(agent).run().await?;
     Ok(())
 }
 ```
@@ -391,10 +390,7 @@ async fn main() -> Result<(), anyhow::Error> {
 You get a `>` prompt, conversation history maintained across turns, an `exit` command, and
 tracing spans when a subscriber is installed; the first failed prompt ends `run()` with its
 error. It streams each answer with a one-call budget that overrides the agent's
-`default_max_turns`, so a tool-using agent needs `.max_turns(n)` before `.build()`. It takes
-any `Agent`, so a RAG agent with `dynamic_context` works unchanged;
-`.chat(..)` in place of `.agent(..)` takes anything else that implements its `Chat` trait.
-
-`ChatBotBuilder` needs a fully built `Agent`, not a builder.
+`default_max_turns`, so a tool-using agent needs `.max_turns(n)` before `.run()`. It takes
+any built `Agent`, so a RAG agent with `dynamic_context` works unchanged.
 
 Back to the reference index in SKILL.md.

@@ -3,7 +3,7 @@
 Read this file when a Rig call fails, a build fails, or the user needs retries, rate-limit
 handling, or production hardening.
 
-Verified against `rig` 0.45.0.
+Verified against `rig` 0.47.2.
 
 ## Contents
 
@@ -16,7 +16,7 @@ Verified against `rig` 0.45.0.
 
 ## Compile Errors First
 
-Most compile errors against rig 0.45 come from code written for 0.44 or earlier. Check the
+Most compile errors against rig 0.47 come from code written for 0.45 or earlier. Check the
 shape before you doubt the imports.
 
 ### `cannot find 'Client' in 'openai'`, `no method named 'agent' / 'embedding_model' found`
@@ -25,13 +25,13 @@ shape before you doubt the imports.
 error[E0433]: cannot find `Client` in `openai`
 ```
 
-That is 0.42 code. rig 0.45 has no client traits: a provider client is a concrete type
+That is 0.42 code. rig 0.47 has no client traits: a provider client is a concrete type
 (`OpenAI`, `Anthropic`, `Gemini`) whose methods are inherent, and an agent wraps one of its
 models — `AgentBuilder::new(OpenAI::from_env()?.completion(MODEL))`. `prompt`, `chat` and
 `prompt_typed` are inherent on `Agent`, so no trait import is missing either;
 `use rig::prelude::*;` re-exports types such as `AgentBuilder` and `Agent`, plus the `Tool`
-and `VectorStoreIndex` traits (`top_n` needs the last in scope). The 0.44 → 0.45,
-0.43 → 0.44 and 0.42 → 0.43 tables in Version Drift pair every old call with its replacement.
+and `VectorStoreIndex` traits (`top_n` needs the last in scope). The 0.45 → 0.47,
+0.44 → 0.45, 0.43 → 0.44 and 0.42 → 0.43 tables in Version Drift pair old calls with their replacements.
 
 ### `the async keyword is missing from the function declaration`
 
@@ -46,7 +46,7 @@ cargo add tokio --features macros,rt-multi-thread
 Capabilities are feature-gated. The `agent` feature (on by default) carries `Agent`,
 hooks, extractors and the tool registry; the `Tool` trait itself needs no feature. The rest are opt-in: `test-utils` (mocks, dev-dependencies
 only), `rmcp` (MCP tools), `memory` (`rig::memory`: stores, windows, compaction), `pdf` and
-`epub` (file loaders), `audio`, `image`, and one per vector store (`lancedb`, `qdrant`,
+`epub` (file loaders), and one per vector store (`lancedb`, `qdrant`,
 `postgres`, …).
 
 ### `Agent<M>` does not compile
@@ -77,6 +77,12 @@ pub enum PromptError {
     Cancelled {
         chat_history: Vec<Message>,
         reason: String,
+    },
+    OutputSchemaMismatch {             // the answer missed the output schema, re-ask included
+        output: String,
+        output_tool: Option<String>,   // `None` for a text answer
+        problems: Vec<Problem>,
+        chat_history: Vec<Message>,
     },
     UnknownToolCall {
         tool_name: String,
@@ -156,6 +162,7 @@ pub enum ProviderError {
     ProviderResponse(ProviderResponseError),   // the provider's reply, status and body
     InvalidAuthentication(ProviderResponseError), // `verify()` found the key rejected
     Truncated,                                 // the reply stopped before the provider ended it
+    Stalled(Duration),                         // a stream sent nothing for five minutes
     // ...and a few narrower variants
 }
 ```
@@ -164,7 +171,7 @@ Rough triage:
 
 | Variant | Usually | Action |
 |---|---|---|
-| `Http`, `Truncated` | Network or timeout, no usable reply | Retry with backoff |
+| `Http`, `Truncated`, `Stalled` | Network or timeout, no usable reply | Retry with backoff |
 | `ProviderResponse` | **Every non-2xx reply**, 401 and 429 alike | Check the status before retrying |
 | `InvalidAuthentication` | `verify()` found the key rejected | Fix the key; never retry |
 | `Provider` | The provider reported a failure without a preserved reply | Surface it; retrying rarely helps |
@@ -174,7 +181,7 @@ Rough triage:
 `ProviderResponse` is not a synonym for "transient". Rig puts every non-2xx reply into it,
 so a 401 (bad key), a 403, and a 400 (malformed request) land in the same variant as a 429
 or a 503. Ask `is_retryable()` before retrying: it is true for 408, 425, 429 and 5xx and false
-for every other status. A blind retry on `ProviderResponse` turns a wrong API key into
+for every other status, and false for a 429 whose code names a spent quota or billing limit. A blind retry on `ProviderResponse` turns a wrong API key into
 three wrong API keys.
 
 ### Inspecting a provider failure
@@ -274,8 +281,8 @@ async fn prompt_with_retry(agent: &Agent, input: &str) -> Result<PromptResponse,
 
 /// The failure's report when rig marks it retryable: a transport failure, a
 /// truncated reply, a provider 408, 425, 429 or 5xx, or an in-band error envelope
-/// with a transient code. Anything else, a 401 or `MaxTurns` included, fails the
-/// same way again.
+/// with a transient code. Anything else, a 401, a spent quota or `MaxTurns`
+/// included, fails the same way again.
 fn retryable(error: &PromptError) -> Option<ErrorReport> {
     let report = match error {
         PromptError::Report(report) => report.clone(),
@@ -424,8 +431,8 @@ override it.
   metadata, or too many overlapping tools, makes it skip yours. Verify the wiring with a
   scripted tool-call turn (see Testing) so you know whether
   the problem is your wiring or your description.
-- **Extraction fails to deserialize** — the schema is ambiguous or a field is
-  under-described. Use `///` doc comments, `Option<T>` for optional values, and enums for
+- **Extraction fails with `OutputSchemaMismatch`** — the schema is ambiguous, a field is
+  under-described, or the text lacks a required one. Use `///` doc comments, `Option<T>` for optional values, and enums for
   fixed choices.
 - **Users see each other's conversation** — memory without a conversation saves every run
   to one log named after the agent. Set `.conversation(..)` per request; see Memory.
@@ -443,8 +450,8 @@ override it.
 - Leave `max_tokens` unset on a Claude id rig's catalog lists: rig sends the model's published
   output limit. Set it only for an id the catalog does not list, where rig fails every prompt
   without it, and size it for thinking plus the reply: thinking counts toward the limit, and
-  rig's catalog records that Claude Opus 5.5 and Fable 5.1 cannot turn it off, so a cap sized
-  for the answer truncates it. Bound cost with `max_turns`, not a small `max_tokens`.
+  rig's catalog records that Claude Opus 5.5 and every Fable 5 cannot turn it off, so a cap
+  sized for the answer truncates it. Bound cost with `max_turns`, not a small `max_tokens`.
 - Put a concurrency limiter in front of the provider.
 - Time out external calls inside tools.
 - Leave `record_content_telemetry` off unless you have decided the exposure is acceptable.

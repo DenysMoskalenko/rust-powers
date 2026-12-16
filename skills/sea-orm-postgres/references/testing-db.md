@@ -89,13 +89,6 @@ builds `AppState` around the connection; it is split out here so the database pa
 its own.
 
 ```rust,verify,test
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "allow-unwrap-in-tests covers test bodies, not helpers"
-)]
-
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -142,7 +135,7 @@ async fn start_reusable_postgres() -> ContainerAsync<Postgres> {
     loop {
         let attempt = Postgres::default()
             // The module default is 11-alpine.
-            .with_tag("18-alpine")
+            .with_tag("19-alpine")
             // The Makefile's TEST_PG: `make test` drops test databases by this name.
             .with_container_name("rust-powers-test-postgres")
             .with_reuse(ReuseDirective::Always)
@@ -197,7 +190,7 @@ fn run_id() -> &'static str {
 /// databases of a run that passed.
 async fn create_database(admin: &DatabaseConnection, template: Option<&str>) -> String {
     let db_name = format!("test_{}_{}", run_id(), Uuid::now_v7().simple());
-    let template = template.map(|t| format!(r#" TEMPLATE "{t}""#)).unwrap_or_default();
+    let template = template.map_or_default(|t| format!(r#" TEMPLATE "{t}""#));
     admin
         .execute_unprepared(&format!(r#"CREATE DATABASE "{db_name}"{template}"#))
         .await
@@ -365,17 +358,19 @@ A test database is about 8 MB, `template1` plus the schema, so a suite of a thou
 
 `TEST_RUN` reaches only those two targets, and each run drops only its own databases, so two
 worktrees or two services sharing `rust-powers-test-postgres` can run at once. With
-`TEST_DATABASE_URL` the Makefile leaves the server alone: a CI service container is thrown away with
-the job, and a long-lived server takes the same query by hand. Teardown inside each test is the
-wrong place: it would run before an assertion failure has been read. `docker rm -f
-rust-powers-test-postgres` resets everything.
+`TEST_DATABASE_URL` set the Makefile drops nothing, on that server or in the container: a CI service
+container is thrown away with the job, and a long-lived server takes the same query by hand. Teardown inside each test is the
+wrong place: it would run before an assertion failure has been read. `docker rm -fv
+rust-powers-test-postgres` resets everything; without `-v` the databases stay on disk in an orphaned
+volume. Run it after changing `with_tag` too: reuse matches the container's name, never its image, so
+the old major would keep serving.
 
 A Docker restart alone needs nothing: testcontainers 0.27 starts a stopped container again when
 it reuses it. If every database test then hangs at startup or fails to connect, the reused
 container is wedged: it starts, but its Postgres does not (a data directory damaged by an unclean
 stop, a full Docker disk). Reuse runs no health check and no wait strategy, so every run attaches
 to it again. `docker logs rust-powers-test-postgres` shows which;
-`docker rm -f rust-powers-test-postgres` and re-run.
+`docker rm -fv rust-powers-test-postgres` and re-run.
 
 ## MockDatabase
 

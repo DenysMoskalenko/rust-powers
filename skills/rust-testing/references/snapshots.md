@@ -9,8 +9,6 @@ Every value that varies per run must be redacted, or the snapshot fails on the n
 ## insta with redactions
 
 ```rust,verify,test
-#![allow(clippy::unwrap_used, reason = "test helpers")]
-
 use axum::http::StatusCode;
 use insta::assert_json_snapshot;
 use serde_json::json;
@@ -53,7 +51,7 @@ expression: "response.json::<serde_json::Value>()"
 }
 ```
 
-`sort_maps` is what makes that key order hold. A `serde_json::Value` sorts its keys only until some dependency turns on serde_json's `preserve_order` feature, which `rig` does; from then on a `Value` keeps the order the response struct declares, and without `sort_maps` every snapshot in the suite changes on the day that crate is added.
+`sort_maps` is what makes that key order hold. A `serde_json::Value` sorts its keys only until some dependency turns on serde_json's `preserve_order` feature; from then on a `Value` keeps the order the response struct declares, and without `sort_maps` every snapshot in the suite changes on the day that crate is added.
 
 Redact only what genuinely varies. A `created_at` pinned by `FixedClock` stays in the snapshot, where it keeps proving the timestamp came from the injected clock; redacting it would throw that assertion away.
 

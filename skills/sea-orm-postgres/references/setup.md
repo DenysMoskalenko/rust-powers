@@ -109,5 +109,6 @@ request genuinely needs several statements to commit together, open a transactio
 For wiring state into the router see `axum-service`.
 
 Keep the URL in a secret-carrying type and call its exposing method exactly once, at
-`ConnectOptions::new`. The one in 2.0 that reads it back, `ConnectOptions::get_url`, returns the
-password in clear text, so never log it.
+`ConnectOptions::new`. `ConnectOptions::get_url` and its `Debug` output give the password back in clear
+text, and sea-orm 2.0.4 records the latter in a span at `trace`: log neither, and never run the `sea_orm`
+target at `trace`.

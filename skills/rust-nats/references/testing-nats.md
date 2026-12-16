@@ -33,7 +33,7 @@ attaches. Reused containers are never cleaned up; that is the point.
 ## The container, its tag, and two races
 
 `testcontainers-modules` 0.15 has a `nats` feature. Its default image is `nats:2.10.14`, an
-end-of-life line; pin `.with_tag("2.14-alpine")`. JetStream is off unless
+end-of-life line; pin `.with_tag("2.15-alpine")`. JetStream is off unless
 `NatsServerCmd::default().with_jetstream()` is passed through `.with_cmd(&cmd)` — by reference,
 because the command type implements `IntoIterator` for `&Self`. Readiness waits for
 `Server is ready` on stderr.
@@ -65,13 +65,6 @@ In a real suite the harness lives in `tests/api/common.rs` and each test module 
 `use crate::common;`. It is shown inline so the file is complete.
 
 ```rust,verify,test
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "allow-unwrap-in-tests covers #[test] bodies, not helpers"
-)]
-
 use std::time::Duration;
 
 use async_nats::RequestErrorKind;
@@ -163,8 +156,9 @@ async fn start_reusable() -> ContainerAsync<Nats> {
     for attempt in 0..30_u32 {
         let started = Nats::default()
             .with_cmd(&cmd)
-            // The module default is 2.10.14. Pin what production runs.
-            .with_tag("2.14-alpine")
+            // The module default is 2.10.14. Pin what production runs; reuse matches the
+            // name, never the image, so `docker rm -fv rust-powers-test-nats` after a change.
+            .with_tag("2.15-alpine")
             .with_container_name("rust-powers-test-nats")
             .with_reuse(ReuseDirective::Always)
             .start()
@@ -669,7 +663,7 @@ async fn kv_put_get_update_and_watch() {
 
 ## Compose and CI
 
-The compose `nats` service (`nats:2.14-alpine` with `-js`, healthcheck on `:8222/healthz`) and the
+The compose `nats` service (`nats:2.15-alpine` with `-js`, healthcheck on `:8222/healthz`) and the
 CI `services:` entry live in `rust-tooling`'s optional-services block, next to Redis. The contract
 this side needs is only that both export `TEST_NATS_URL`; the container above is the fallback for a
 machine without either. A test that runs the worker itself starts its own container, because the

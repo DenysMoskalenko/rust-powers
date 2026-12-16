@@ -4,7 +4,7 @@ name: app
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -14,8 +14,9 @@ services:
       # 5432 is already taken on this machine.
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
-      # Postgres 18 keeps its data in a major-version subdirectory, so the mount
-      # goes one level up. Mounting .../data instead makes the container exit.
+      # Since Postgres 18 the data sits in a major-version subdirectory, so the mount
+      # goes one level up. Mounting .../data makes the container exit, and so does a
+      # new major over an older one's data: pg_upgrade it, or drop the volume.
       - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
@@ -26,7 +27,7 @@ services:
   # Off by default. `docker compose --profile otel up -d` starts it; the app only
   # exports once APP__TELEMETRY__OTLP_ENDPOINT points at it.
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.163.2
+    image: otel/opentelemetry-collector-contrib:0.167.0
     profiles: ["otel"]
     command: ["--config=/etc/otel-config.yaml"]
     configs:

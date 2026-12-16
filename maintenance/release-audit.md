@@ -44,7 +44,8 @@ Current versions:
   packages and reports every dependency as unchanged). `Unchanged X (available: Y)` is a release the resolver
   refused: a new major (`testcontainers v0.27.3 (available: v0.28.0)`) needs research; a compatible
   one is held back by an exact pin upstream (`matchit v0.8.4 (available: v0.8.6)`: axum requires
-  `=0.8.4`) or by `rust-version`, and waits for that pin or the toolchain bump.
+  `=0.8.4`) or by `rust-version`, and waits for that pin or the toolchain bump, or is under five days old
+  (`published 13 hours ago`).
 - `rustup check`.
 - `gh api repos/<o>/<r>/releases/latest --jq .tag_name` for tools and actions; an action without a
   floating major tag (`astral-sh/setup-uv`) needs `matching-refs/tags/v` instead.
@@ -87,7 +88,7 @@ A fact that lives only in a Red Flags or correction-table row stays there.
 The two shapes a bump edits:
 
 - The pin line, `skills/axum-service/SKILL.md` line 10:
-  `Assumes Rust 1.99 edition 2024, axum 0.8, tower-http 0.7, ... jsonwebtoken 11, argon2 0.6.`
+  `Assumes Rust 1.100 edition 2024, axum 0.8, tower-http 0.7, ... jsonwebtoken 12, argon2 0.6.`
 - The correction table, `skills/sea-orm-postgres/SKILL.md` under `## sea-orm 2.0 is not 1.x`:
 
   ```markdown
@@ -108,11 +109,10 @@ The bump itself is AGENTS.md `## Versions`; the order across a release:
 2. The scaffold `Cargo.toml` mirror, then `cargo update` there with `CARGO_TARGET_DIR` exported to a
    scratch directory and `CARGO_INCREMENTAL=0`; stage `Cargo.lock`. Every cargo run inside the scaffold
    (`make check`, `make test`, `make cov`, the root `prek run --all-files` through the nested config)
-   writes `assets/app/target` unless `CARGO_TARGET_DIR` is exported; delete it afterwards. Once the
-   toolchain is 1.100 or later, the scaffold's `.cargo/config.toml`, which `make snippets` copies into
-   `verify/`, rejects versions under five days old, and a requirement naming one fails the resolve: step 1
-   never raises a requirement to a release that young, which waits for the next audit, unless it fixes an
-   advisory, which takes `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` on that one `cargo update -p`.
+   writes `assets/app/target` unless `CARGO_TARGET_DIR` is exported; delete it afterwards. The
+   scaffold's `.cargo/config.toml`, which `make snippets` copies into `verify/`, rejects versions under
+   five days old, and a requirement naming one fails the resolve: step 1 never raises a requirement to
+   a release that young, which waits for the next audit, unless it fixes an advisory, which takes `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` on that one `cargo update -p`.
 3. `rust-tooling` references re-mirrored byte-for-byte; `diff` each block against the scaffold file.
 4. Skill pin lines, correction-table rows, snippets.
 5. `evals/<skill>.md` in the same commit whenever what a good answer looks like changed.
@@ -120,7 +120,7 @@ The bump itself is AGENTS.md `## Versions`; the order across a release:
 7. The release `version` in the three `plugin.json` manifests and both version fields of
    `.claude-plugin/marketplace.json` (top-level `version` and `metadata.version`);
    Claude Code ships an update only when it changes. `validate_skills.py --base` fails a pull request that
-   changes `skills/` without it; a toolchain bump also edits `Rust 1.99 edition 2024` in the `marketplace.json`
+   changes `skills/` without it; a toolchain bump also edits `Rust 1.100 edition 2024` in the `marketplace.json`
    plugin `description` and `.codex-plugin/plugin.json` `interface.longDescription`; README only if it
    names the version.
 

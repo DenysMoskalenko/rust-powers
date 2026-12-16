@@ -9,7 +9,7 @@ yanked = "deny"
 # An advisory is only ever waived here, with its RUSTSEC id and a reason, so
 # the waiver stays reviewable.
 ignore = [
-    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known flaw; sea-orm 2.0 has no jiff feature to move to" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, not vulnerable; jiff replaces it once a sea-orm release supports jiff 1" },
 ]
 
 [licenses]

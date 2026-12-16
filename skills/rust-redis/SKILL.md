@@ -2,12 +2,12 @@
 name: rust-redis
 description: "Use when caching or coordinating through Redis in an axum service with redis-rs — ConnectionManager setup, cache-aside and TTLs, serde values, invalidation, SCAN over KEYS, pipelines, Lua scripts, distributed locks and leases, rate limiting as an axum layer, idempotency keys, testcontainers Redis. Also for Connection refused, NOSCRIPT, WRONGTYPE, the trait bound FromRedisValue is not satisfied, multiple applicable items in scope. Not for pub/sub, queues or events (rust-nats), nor transactional exclusion with advisory locks (sea-orm-postgres)."
 metadata:
-  version: "0.5.0"
+  version: "0.6.0"
 ---
 
 # Redis with redis-rs
 
-Assumes Rust 1.99 edition 2024, tokio, axum 0.8, redis 1.8 with the `tokio-comp`,
+Assumes Rust 1.100 edition 2024, tokio, axum 0.8, redis 1.8 with the `tokio-comp`,
 `tokio-rustls-comp`, `connection-manager` and `script` features, testcontainers-modules 0.15.
 
 Names such as `AppError`, `test_app()`, `Valid<T>` and the Makefile targets come from the rust-scaffolding template. In a project built differently, use its own types, helpers and tooling, map outcomes onto its nearest existing error variant, and say so when none fits instead of adding one. Apply these rules to new code; when editing existing code, keep its public contract and tuned configuration and report differences instead of rewriting, unless asked. If `Cargo.lock` pins another major or minor version than the line above, follow the project and say which rules may not apply.
@@ -48,10 +48,10 @@ redis = { version = "1.8", features = ["tokio-comp", "tokio-rustls-comp", "conne
 # deadpool-redis = "0.23.1"   # only for a module that issues blocking commands
 ```
 
-The `json` feature is the RedisJSON *server module*, not serde support — caching a struct needs
-no feature. `tokio-rustls-comp` is what makes `rediss://` work. Settings are a `RedisSettings`
-section read as `APP__REDIS__URL` (timeouts 500 ms / 100 ms, a cache-only `enabled` kill switch:
-leases and limiters ignore it).
+The `json` feature is the RedisJSON *server module*, not serde support: caching a struct needs no
+feature. `rediss://` also needs an installed rustls provider, or it panics (caching reference).
+Settings are a `RedisSettings` section read as `APP__REDIS__URL` (timeouts 500 ms / 100 ms, a
+cache-only `enabled` kill switch: leases and limiters ignore it).
 
 ## The core pattern
 
@@ -133,10 +133,10 @@ AppError::NotFound(format!("user {id} not found")))?`.
 `redis::Client` is a parsed URL, not a connection. `aio::ConnectionManager` is: it multiplexes
 every caller over one socket and reconnects itself. Commands take `&mut self` and the manager is
 `Clone` over an `Arc`, so every call site clones it. A pool of multiplexed connections pools
-nothing — except for a module issuing blocking commands (`BLPOP` stalls every other caller),
-which alone gets a small `deadpool-redis` pool. All of this assumes one primary. Redis Cluster
-needs `cluster_async::ClusterConnection`, and a multi-key `DEL`, atomic pipeline or script must
-keep its keys in one slot (a `{hash tag}`) or it fails with `CROSSSLOT`.
+nothing, except for a module issuing blocking commands (`BLPOP` stalls every other caller),
+which alone gets a small `deadpool-redis` pool. That assumes one primary; Redis Cluster needs
+`cluster_async::ClusterConnection`, and an atomic pipeline or script must keep its
+keys in one slot (a `{hash tag}`) or it fails with `CROSSSLOT`.
 
 `get_connection_manager_with_config` connects eagerly, so a Redis down at boot fails the boot.
 Redis as an optional cache takes `get_connection_manager_lazy(config)`, which dials on first use:

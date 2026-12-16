@@ -20,10 +20,10 @@ layer. cargo-chef produces that layer from the manifests alone, so the expensive
 # cargo-chef caches the dependency build: the expensive layer is only rebuilt when
 # Cargo.toml or Cargo.lock changes, not when a source file does.
 #
-# The tag must match `rust-toolchain.toml` EXACTLY. `1.99` and `1.99.1` are two
+# The tag must match `rust-toolchain.toml` EXACTLY. `1.100` and `1.100.1` are two
 # different rustup toolchain names, so a mismatch makes every stage download a
 # second complete toolchain before it compiles anything.
-FROM lukemathwalker/cargo-chef:latest-rust-1.99.1 AS chef
+FROM lukemathwalker/cargo-chef:latest-rust-1.100.1 AS chef
 WORKDIR /build
 
 FROM chef AS planner
@@ -54,18 +54,18 @@ CMD ["app"]
 Rules that keep the cache working:
 
 - The chef tag and the `channel` in `rust-toolchain.toml` name the same toolchain, patch version included.
-  The image tag carries a full version (`latest-rust-1.99.1`) and rustup matches toolchain names literally,
-  so a `"1.99"` channel is a different name: `COPY . .` brings the file in, rustup sees a toolchain it does
+  The image tag carries a full version (`latest-rust-1.100.1`) and rustup matches toolchain names literally,
+  so a `"1.100"` channel is a different name: `COPY . .` brings the file in, rustup sees a toolchain it does
   not have, and both the planner and the builder stage download a second one before compiling anything. A
   mismatch never errors, it just costs minutes per build. With the names equal, rustup only fetches the three
   components the file lists (`rustfmt`, `clippy`, `llvm-tools-preview`) — a few seconds, not a toolchain.
   Bump the channel and the tag in one commit.
 - `cargo chef prepare` walks the workspace manifests, so a directory the manifest names must exist in the
   build context. Keep `tests/` out of `.dockerignore`.
-- `latest-rust-1.99.1` pins the compiler and floats on cargo-chef itself: the tag moves with each
+- `latest-rust-1.100.1` pins the compiler and floats on cargo-chef itself: the tag moves with each
   cargo-chef release. That is safe because the planner and the builder start from the one `chef` stage, so
   `prepare` and `cook` always run the same cargo-chef. For a reproducible image pin both, with a tag of the
-  form `<cargo-chef version>-rust-1.99.1`. On a plain `rust:` image, install the tool once in the stage the
+  form `<cargo-chef version>-rust-1.100.1`. On a plain `rust:` image, install the tool once in the stage the
   other two start from: `cargo install cargo-chef --locked --version 0.1.78`.
 
 Every change to `Cargo.toml` or `Cargo.lock` leaves the previous `cargo chef cook` layer behind, up to about
@@ -153,7 +153,7 @@ name: app
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -163,8 +163,9 @@ services:
       # 5432 is already taken on this machine.
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
-      # Postgres 18 keeps its data in a major-version subdirectory, so the mount
-      # goes one level up. Mounting .../data instead makes the container exit.
+      # Since Postgres 18 the data sits in a major-version subdirectory, so the mount
+      # goes one level up. Mounting .../data makes the container exit, and so does a
+      # new major over an older one's data: pg_upgrade it, or drop the volume.
       - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
@@ -175,7 +176,7 @@ services:
   # Off by default. `docker compose --profile otel up -d` starts it; the app only
   # exports once APP__TELEMETRY__OTLP_ENDPOINT points at it.
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.163.2
+    image: otel/opentelemetry-collector-contrib:0.167.0
     profiles: ["otel"]
     command: ["--config=/etc/otel-config.yaml"]
     configs:
@@ -232,7 +233,7 @@ client side and the tests; the tests read `TEST_REDIS_URL` / `TEST_NATS_URL` the
       retries: 10
 
   nats:
-    image: nats:2.14-alpine
+    image: nats:2.15-alpine
     # `-js` turns JetStream on; the image default is core NATS only.
     command: ["-js", "-m", "8222"]
     ports:

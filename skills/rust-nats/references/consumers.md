@@ -299,10 +299,11 @@ Two paths lead to the dead-letter stream, and it captures both:
    `stream.get_raw_message(stream_seq)`, which fails once the source stream's `max_age` or
    `max_messages` has evicted it, so the DLQ handler tolerates a missing original.
 
-The advisory fires on the **next delivery attempt**, not on the final nak. With a `messages()`
+After an immediate nak the advisory fires on the **next delivery attempt**, not on the nak. With a `messages()`
 pull already waiting it lands within milliseconds of the last nak; with no pull waiting, not
 until the next one — a test that naks `max_deliver` times and then waits sees nothing until it
-issues one more (empty) fetch.
+issues one more (empty) fetch. When the last `ack_wait` or nak delay runs out instead, servers from
+2.15.4 and 2.14.11 send it at that moment; older ones wait for the next pull here too.
 
 One helper in the worker, `dead_letter(message, reason)`, builds the copy, and every poison path
 goes through it. The copy carries:
@@ -318,8 +319,8 @@ goes through it. The copy carries:
   the `Term` redelivers the message, and the second copy is then dropped by the dead-letter
   stream's `duplicate_window`;
 - the origin, which the copy's subject alone does not give: `Dlq-Stream`, `Dlq-Consumer` and
-  `Dlq-Sequence` from `message.info()`, and `Dlq-Reason`. `HeaderValue::from(&str)` panics on a
-  line break, so the reason has `\r` and `\n` replaced before it becomes a header.
+  `Dlq-Sequence` from `message.info()`, and `Dlq-Reason`, in which
+  `HeaderMap::insert` turns each line break into a space since async-nats 0.53; 0.50 panics on one.
 
 ```rust,verify
 //! The dead-letter stream: poison copies plus the max-deliveries advisory.
@@ -396,7 +397,8 @@ acked just before the outage possibly coming back (`delivered: 2`) — at-least-
 | `MissingHeartbeat` | two idle heartbeats (30 s) without the server, an outage that long included; never yielded when the heartbeat is off | the stream stays pending; it may recover |
 | `Pull` | a pull request itself failed | the stream stays pending |
 
-Only `ConsumerDeleted` (and `PushBasedConsumer`) end the stream. The rest are single items
+Only `ConsumerDeleted`, `PushBasedConsumer` and `RequestLimitExceeded` (a pull above the consumer's own
+limits) end the stream. The rest are single items
 followed by silence, so a loop that logs and `continue`s hangs after a `delete_consumer`, and a
 loop that propagates the error with `?` returns from the task, leaves the `JoinHandle` unpolled,
 and keeps serving HTTP with its worker dead until the next deploy. The rule that survives every

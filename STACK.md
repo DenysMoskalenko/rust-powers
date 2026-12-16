@@ -1,10 +1,10 @@
 # Rust web stack
 
-One pick per concern. Decided 10 November 2026.
+One pick per concern. Decided 16 December 2026.
 
-Toolchain: Rust 1.99, edition 2024, resolver 3. python-powers is the sibling project this
+Toolchain: Rust 1.100, edition 2024, resolver 3. python-powers is the sibling project this
 repository mirrors for Python services.
-Re-validated on rustc 1.99.1 / clippy 0.1.99, 26 October 2026: `cargo update` (583 packages in the scaffold lock, 935 with every add-when-needed crate), `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings` with the `[lints]` table below active (zero warnings), and `cargo deny check` (advisories, bans, licenses, sources all ok). The skeleton wires settings, `AppError`, `Valid<T>`/`ValidQuery<T>`, sea-orm + a `migration/` crate, OTLP traces with the W3C propagator and the axum OTel middleware, a traced reqwest client, Prometheus metrics and Swagger UI. Every "add when needed" crate (rig, rmcp, axum-extra, jsonwebtoken, argon2, nutype) was resolved and compiled in one graph with the baseline; the scaffold's committed `Cargo.lock` holds the baseline only, so a service resolves an add-on when it adds it. The messaging and cache crates (async-nats 0.50, redis 1.8, deadpool-redis 0.23.1) compile clippy-clean in that graph, and their snippet tests pass against Docker NATS 2.14 / Redis 8.
+Re-validated on rustc 1.100.1 / clippy 0.1.100, 16 December 2026: `cargo update` (599 packages in the scaffold lock, 968 with every add-when-needed crate), `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings` with the `[lints]` table below active (zero warnings), and `cargo deny check` on the baseline (advisories, bans, licenses, sources all ok, with the chrono waiver below). The skeleton wires settings, `AppError`, `Valid<T>`/`ValidQuery<T>`, sea-orm + a `migration/` crate, OTLP traces with the W3C propagator and the axum OTel middleware, a traced reqwest client, Prometheus metrics and Swagger UI. Every "add when needed" crate (rig, rmcp, axum-extra, jsonwebtoken, argon2, nutype) was resolved and compiled in one graph with the baseline; the scaffold's committed `Cargo.lock` holds the baseline only, so a service resolves an add-on when it adds it. The messaging and cache crates (async-nats 0.53, redis 1.8, deadpool-redis 0.23.1) compile clippy-clean in that graph, and their snippet tests pass against Docker NATS 2.15 / Redis 8.
 
 ## One Pick Per Concern
 
@@ -20,18 +20,18 @@ Re-validated on rustc 1.99.1 / clippy 0.1.99, 26 October 2026: `cargo update` (5
 | request and response schemas | serde + validator + utoipa | |
 | body validation | validator 0.21 + own `Valid<T>` extractor | 15 lines, see below |
 | settings | `config` crate + dotenvy | env vars into a `Settings` struct, `.env` loaded in dev |
-| database | Postgres 18 | latest stable major, see Server versions below |
+| database | Postgres 19 | latest stable major, see Server versions below |
 | ORM | sea-orm 2.0 | sqlx 0.9 + sea-query 1.0 underneath |
 | migrations | sea-orm-migration + sea-orm-cli | |
 | HTTP client | reqwest 0.13 | |
 | containers in tests | testcontainers-modules 0.15 | |
 | test data | fake (`#[derive(Dummy)]`) + bon (builders) | |
 | time in tests | `Clock` trait + `tokio::time::pause` | nothing can intercept `Utc::now()` |
-| LLM agents | rig 0.45 + rmcp 3 | add when needed |
-| messaging | async-nats 0.50 | add when needed; core `publish`/`subscribe`/`request`, JetStream `get_or_create_consumer` + `consumer.messages()`, `message.ack()` |
+| LLM agents | rig 0.47 + rmcp 3 | add when needed |
+| messaging | async-nats 0.53 | add when needed; core `publish`/`subscribe`/`request`, JetStream `get_or_create_consumer` + `consumer.messages()`, `message.ack()` |
 | cache | redis 1.8 (`ConnectionManager`) | add when needed; one multiplexed connection, not a pool |
 | telemetry | tracing + tracing-opentelemetry + opentelemetry-otlp (traces); metrics + axum-prometheus (`/metrics`) | |
-| dependency cooldown | `.cargo/config.toml` `global-min-publish-age = "5 days"` | honoured from Rust 1.100; 1.99 warns and ignores it |
+| dependency cooldown | `.cargo/config.toml` `global-min-publish-age = "5 days"` | needs cargo 1.100 |
 | pre-commit hooks | prek | installed with `cargo binstall prek` |
 | task runner | Makefile | calls cargo directly, no task runner underneath |
 
@@ -44,14 +44,14 @@ Re-validated on rustc 1.99.1 / clippy 0.1.99, 26 October 2026: `cargo update` (5
 - **cargo-nextest** runs tests: one process per test, parallel, retries, JUnit output.
 - **cargo-llvm-cov** for coverage, `cargo llvm-cov nextest`.
 - **cargo-deny** for licenses, advisories, bans and duplicate versions. Covers what cargo-audit does, so cargo-audit is not installed.
-- **Dependency cooldown**: `.cargo/config.toml` sets `[registry] global-min-publish-age = "5 days"`, so resolving (`cargo update`, `cargo add`, a fresh lock) skips versions published less than five days ago, leaving time for a hijacked release to be caught and yanked first. Stable from Rust 1.100 (cargo#17335); cargo 1.99 warns and ignores it, so it takes effect with the 1.100 toolchain bump. Not covered: `--locked` builds (nothing resolves), `cargo install`, cargo-binstall. One-off override for an advisory fix: `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate>`.
+- **Dependency cooldown**: `.cargo/config.toml` sets `[registry] global-min-publish-age = "5 days"`, so resolving (`cargo update`, `cargo add`, a fresh lock) skips versions published less than five days ago, leaving time for a hijacked release to be caught and yanked first. Stable since Rust 1.100 (cargo#17335). Not covered: `--locked` builds (nothing resolves), `cargo install`, cargo-binstall. One-off override for an advisory fix: `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate>`.
 - **cargo-machete** finds unused dependencies.
 - **cargo-chef** for Docker layer caching.
 - **bacon** for the background check/test loop (cargo-watch is unmaintained).
 - **cargo-insta** to review snapshots.
 - **prek** runs the pre-commit hooks.
 - **Makefile** is the single entrypoint (`make lint`, `make test`). Cargo has no script section, so the Makefile is the task runner. just and mise are not used.
-- Tool versions the skills were verified against: cargo-nextest 0.9, cargo-llvm-cov 0.9, cargo-deny 0.20, cargo-machete 0.9, bacon 3.26, prek 0.5, sea-orm-cli 2.0.4.
+- Tool versions the skills were verified against: cargo-nextest 0.9, cargo-llvm-cov 0.9, cargo-deny 0.22, cargo-machete 0.10, bacon 3.26, prek 0.6, sea-orm-cli 2.0.4.
 - **Complexity**: clippy lints only, configured in `[lints.clippy]`.
 - **Linker**: default `lld` on x86_64 Linux since Rust 1.90. Add `mold` only after measuring.
 - **Disk**: stable cargo never deletes anything from `target/` (target-directory GC is cargo#13136, open), so `make test` and `make cov` run `cargo clean` past `TARGET_CAP_GB` (15) on a target directory inside the workspace, and only report one outside it, which may be shared. `debug = "line-tables-only"` for workspace crates, none for dependencies. cargo-sweep is unmaintained and not used.
@@ -92,8 +92,9 @@ Re-validated on rustc 1.99.1 / clippy 0.1.99, 26 October 2026: `cargo update` (5
 - **Migrations**: `sea-orm-cli migrate init` creates the `migration/` workspace crate. Migrations are Rust (`SeaQuery` DSL or raw SQL in `up`). Add an index for every FK column. On startup `main.rs` runs `Migrator::up` before the service pool exists, on two connections of its own with no `statement_timeout` (the service's ten seconds would cancel a backfill or an index build), inside `pg_advisory_xact_lock` held by an open transaction, so replicas that start together migrate one at a time. That transaction idles while the migrations run, so it first lifts `idle_in_transaction_session_timeout` and `transaction_timeout` for itself with `SET LOCAL`; either would end the session and release the lock. `make migrate` runs the same migrations as a separate step.
 - **Entities**: generated from the migrated database, `make entity` (`sea-orm-cli generate entity -o src/entities --with-serde both --entity-format dense`). Without `--entity-format dense` you get 1.x compact entities and none of the 2.0 relation story. **Migration first, always**: sea-orm-cli 2.0.4 has no autogenerate — no `--from-entity`, no `diff`, codegen only points database → entities. The 2.0 Schema Registry `sync` adds missing tables and columns, renames `renamed_from` columns and tries to drop any unique key the entity does not declare, never alters a column type or drops a column or table, leaves no reviewable artifact and is semver-exempt: prototyping and test harnesses only.
 - **Types**: chrono 0.4 (`DateTime<Utc>`), uuid v7 primary keys, rust_decimal for money.
+- **chrono is on its way out** (decided 16 December 2026, review by 16 January 2027). Upstream declared it unmaintained on 17 November (RUSTSEC-2026-0543), which fails `cargo deny check` for a direct dependency, so `deny.toml` waives that one id. It has no open vulnerability; a new one would be a separate advisory and fail the gate again. The successor is **jiff** (1.0 on 15 November), the crate chrono's maintainer recommends. chrono was picked for native support across the database layer, and no release gives jiff that yet: sea-orm merged jiff 0.2 on 15 November, after 2.0.4 (SeaQL/sea-orm#3018), jiff 1 exists only in unreleased sea-query (SeaQL/sea-query#1148), sqlx's support is open (transact-rs/sqlx#4552), and utoipa 6 and fake 5 have no jiff 1. Move at the first audit where a released sea-orm supports jiff 1. `time` works with everything today, but `OffsetDateTime` does not serialize as RFC 3339 unless every field says so, and it would mean two migrations: it is the fallback only if a chrono vulnerability lands first.
 - **UUID keys**: v7, assigned by the database with `DEFAULT uuidv7()`, so every writer shares one generator. `Uuid::now_v7()` in Rust only when the id must exist before the INSERT or the server predates Postgres 18. v4 never on a new table: its random order scatters inserts across the index.
-- **Server versions**: new services run the latest stable major of Postgres, Redis and NATS. The pins move at the first release audit after a GA, never on a beta or release candidate, and a hold names its reason here. Postgres 18 is the floor, for `uuidv7()`. NATS holds at 2.14: async-nats 0.50 has no `server_2_15`.
+- **Server versions**: new services run the latest stable major of Postgres, Redis and NATS. The pins move at the first release audit after a GA, never on a beta or release candidate, and a hold names its reason here. Postgres 18 is the floor, for `uuidv7()`. NATS 2.15 runs on async-nats 0.53, which has no `server_2_15` feature: those features only gate a newer server's JetStream settings, the skills use none of 2.15's, and every NATS snippet passes against 2.15.4.
 - **Cache / Redis**: not baseline; see Cache below.
 
 sea-orm 1.x → 2.0 — the renames that break nearly every pre-2026 snippet:
@@ -118,13 +119,14 @@ sea-orm 1.x → 2.0 — the renames that break nearly every pre-2026 snippet:
 - `use opentelemetry::trace::TracerProvider as _;` or `provider.tracer(..)` is not found; `OpenTelemetrySpanExt::set_parent` returns `Result` in 0.33, so a bare call trips `unused_must_use`.
 - **Metrics**: `metrics` 0.24 facade + axum-prometheus 0.10, which provides the request counter, duration histogram and the `PrometheusHandle` for a `/metrics` route. Built with `PrometheusMetricLayerBuilder`, not `PrometheusMetricLayer::pair()`: `EndpointLabel::MatchedPathWithFallbackFn` gives every unmatched path the one label `unmatched` (the default labels each 404 by its raw path, which a scanner turns into unbounded series), and the recorder is installed once per process through a `OnceLock`, so `build_router` can be called any number of times and the suite also passes under plain `cargo test`. Custom metrics via `metrics::counter!` / `histogram!`.
 - Version set that compiles together: opentelemetry 0.32, opentelemetry_sdk 0.32, opentelemetry-otlp 0.32, tracing-opentelemetry 0.33, axum-tracing-opentelemetry 0.39.1, reqwest-middleware 0.5.2, reqwest-tracing 0.7.1, tonic 0.14, axum-prometheus 0.10.1, metrics 0.24.6, metrics-exporter-prometheus 0.18.3.
+- Held on 16 December 2026: the opentelemetry set at 0.32, because reqwest-tracing 0.7 has no `opentelemetry_0_33` (TrueLayer/reqwest-middleware#288 is open); metrics at 0.24, because `metrics-process` has no release on 0.25 and a crate still on 0.24 records into nothing without a warning (metrics-rs/metrics#737).
 
 ### Testing
 
 - **rstest** for fixtures and parametrised cases. **test-log** for tracing output in tests.
 - **API tests** with axum-test `TestServer::new(app)`; no HTTP port.
 - **One integration-test binary**, `tests/api/main.rs` with a module per area: every file directly in `tests/` links the whole graph again. Measured on the scaffold, four binaries to one took the full dev loop's `target/` from 4.7 to 4.1 GB and a library-edit rebuild from about 13 to 7 s.
-- **Database tests**: nextest runs every test in its own process, so a `static`/`OnceCell` container is per *test*, not per binary — measured, two tests started two containers. Read `TEST_DATABASE_URL` when it is set (docker compose locally, `services:` in CI) and fall back to testcontainers-modules Postgres with `.with_tag("18-alpine")` — the module default is `11-alpine` — plus `.with_container_name(..).with_reuse(ReuseDirective::Always)`. That needs a second dev-dependency, `testcontainers = { version = "0.27", features = ["reusable-containers"] }`, because modules 0.15 does not re-export the feature; reused containers are never cleaned up. Each test clones (`CREATE DATABASE .. TEMPLATE`) a template migrated once per run, never a transaction rolled back per test; `make test` and `make cov` drop a passing run's databases and any older than an hour. The test HTTP client is built with `.no_proxy()`. sea-orm `MockDatabase` only for pure logic.
+- **Database tests**: nextest runs every test in its own process, so a `static`/`OnceCell` container is per *test*, not per binary — measured, two tests started two containers. Read `TEST_DATABASE_URL` when it is set (docker compose locally, `services:` in CI) and fall back to testcontainers-modules Postgres with `.with_tag("19-alpine")` — the module default is `11-alpine` — plus `.with_container_name(..).with_reuse(ReuseDirective::Always)`. That needs a second dev-dependency, `testcontainers = { version = "0.27", features = ["reusable-containers"] }`, because modules 0.15 does not re-export the feature; reused containers are never cleaned up. Each test clones (`CREATE DATABASE .. TEMPLATE`) a template migrated once per run, never a transaction rolled back per test; `make test` and `make cov` drop a passing run's databases and any older than an hour. The test HTTP client is built with `.no_proxy()`. sea-orm `MockDatabase` only for pure logic.
 - `TEST_NATS_URL` / `TEST_REDIS_URL` follow the `TEST_DATABASE_URL` pattern: read when set, else a testcontainers-modules container with an explicit `.with_tag(..)`.
 - **Test data**: fake `#[derive(Dummy)]` for random valid values, bon builders for "valid default, override one field".
 - **Outbound HTTP**: httpmock.
@@ -132,35 +134,37 @@ sea-orm 1.x → 2.0 — the renames that break nearly every pre-2026 snippet:
 - **Snapshots**: insta with `json` and `redactions`.
 - **Diff assertions**: similar-asserts.
 - **Time**: inject a `Clock` trait (`fn now(&self) -> DateTime<Utc>`) and swap a fixed clock in tests. For tokio timers use `#[tokio::test(start_paused = true)]` and `tokio::time::advance`, which need `tokio = { features = ["test-util"] }` in `[dev-dependencies]` — `full` does not include it. Cargo unions features across dependency kinds, so the dev entry only turns `test-util` on for test builds of a crate that already depends on tokio normally.
-- `clippy.toml`'s `allow-unwrap-in-tests` covers only the body of a `#[test]` / `#[tokio::test]` function. Measured: a helper in `tests/api/common.rs` called from a test still warns. Put `#![allow(clippy::unwrap_used, clippy::expect_used, reason = "test helpers")]` at the top of every test module that has non-`#[test]` helpers.
+- `clippy.toml`'s `allow-unwrap-in-tests` covers `#[test]` functions, `#[cfg(test)]` modules and, since clippy 1.100, the root package's `tests/`. A helper in a workspace member's `tests/` still needs its own `#![allow(..)]`.
 - **Property tests**: proptest, add when needed.
 - **Allocation-regression tests**: stats_alloc 0.1 as a dev-dependency, add when needed, for the per-connection memory test in `rust-testing`. Last released March 2022, which would normally rule a crate out; it is under 300 lines over the stable `GlobalAlloc` trait, and the alternatives are worse: a hand-written counting allocator needs `unsafe`, which the lint table forbids, and tikv-jemallocator's build script needs `make`. The system allocator stays the production pick; no allocator crate is in the stack.
 
 ### AI (add when needed)
 
-- **rig 0.45** — the facade crate, not `rig-core`. `rig-core` has no agent layer at all: `Agent` and `Extractor` live in `rig-agent`, which `rig` re-exports. Default features are `rig-core/default`, `reqwest`, `agent`, `derive`, `rustls`. 0.43 rewrote the public API (`AgentBuilder::new(client.completion(model))`, `.output` on `PromptResponse`, `prompt(..).stream()`), 0.44 renamed the `PromptError` variants and made `output()` a method, and 0.45 moved conversation memory onto `rig-memory` stores (`.memory(store)` plus a one-segment `.conversation(log)`) and MCP onto `McpConnection`; the old-to-new tables are the skill's `VERSION-DRIFT.md`. MSRV 1.97.1. Gives agents, tools, structured output, RAG, 20+ providers, OTel GenAI conventions. rig retries nothing with backoff (`.retries(n)` reruns at once), so the skill's retry wrapper is hand-written and takes its jitter from `rand`, which a service using it moves from `[dev-dependencies]` to `[dependencies]`.
-- **rmcp 3**: rig-rmcp 0.45, which rig's `rmcp` feature pulls in, needs `rmcp ^3.5`, and two rmcp majors in one graph produce two incompatible `RunningService` types that `McpConnection::new` rejects. Enable rig's `rmcp` feature to use MCP tools inside an agent; the same major serves a standalone MCP server.
+- **rig 0.47** — the facade crate, not `rig-core`. `rig-core` has no agent layer at all: `Agent` and `Extractor` live in `rig-agent`, which `rig` re-exports. Default features are `rig-core/default`, `reqwest`, `agent`, `derive`, `rustls`, `cli`. 0.43 rewrote the public API (`AgentBuilder::new(client.completion(model))`, `.output` on `PromptResponse`, `prompt(..).stream()`), 0.44 renamed the `PromptError` variants and made `output()` a method, 0.45 moved conversation memory onto `rig-memory` stores (`.memory(store)` plus a one-segment `.conversation(log)`) and MCP onto `McpConnection`, and 0.47 replaced the compaction types with functions; the old-to-new tables are the skill's `VERSION-DRIFT.md`. MSRV 1.97.1. Gives agents, tools, structured output, RAG, 20+ providers, OTel GenAI conventions. rig retries nothing with backoff (`.retries(n)` reruns at once), so the skill's retry wrapper is hand-written and takes its jitter from `rand`, which a service using it moves from `[dev-dependencies]` to `[dependencies]`.
+- **rmcp 3**: rig-rmcp 0.47, which rig's `rmcp` feature pulls in, needs `rmcp ^3.9`, and two rmcp majors in one graph produce two incompatible `RunningService` types that `McpConnection::new` rejects. Enable rig's `rmcp` feature to use MCP tools inside an agent; the same major serves a standalone MCP server.
+- **Durable agent sessions**: rig's `postgres` feature (`rig-postgres`, which brings `pgvector`), opened on sea-orm's own pool. Picked over a hand-written `rig::memory::AsyncStore`, whose compare-and-write each store has to get right itself. It creates three `rig_memory_*` tables outside the migrations, so `make entity` must ignore them.
 
 ### Auth (add when needed)
 
 - **axum-extra 0.12** (`typed-header`) for `TypedHeader<Authorization<Bearer>>`. A naive `"0.10"` resolves to 0.10.3, a year stale; 0.12.6 declares `axum ^0.8.9`.
-- **jsonwebtoken 11** to validate IdP tokens against JWKS, with exactly one crypto backend feature, `aws_lc_rs` (already in the graph through rustls; `rust_crypto` pulls `rsa`, which cargo-deny rejects as RUSTSEC-2023-0071). With neither, the first `encode` or `decode` panics at runtime; it still compiles.
+- **jsonwebtoken 12** to validate IdP tokens against JWKS, with exactly one crypto backend feature, `aws_lc_rs` (already in the graph through rustls; `rust_crypto` adds `rsa`, `p256`, `p384` and `ed25519-dalek`). With neither, the first `encode` or `decode` panics at runtime; it still compiles.
 - **argon2 0.6** for password hashing.
 - **tower-sessions** if server sessions are required.
 
 ### Messaging (add when needed)
 
-- **async-nats 0.50** (`nats-io/nats.rs`, the official client), default features: `jetstream`, `kv`, `object-store` and `service` (the `nats.micro` analog) are all defaults, so plain `async-nats = "0.50"` is the whole API. MSRV 1.88, pure tokio 1, rustls only (no TLS feature to enable, no openssl path). Pre-1.0 with a breaking minor every 4–8 weeks: pin the minor.
+- **async-nats 0.53** (`nats-io/nats.rs`, the official client), default features: `jetstream`, `kv`, `object-store` and `service` (the `nats.micro` analog) are all defaults, so plain `async-nats = "0.53"` is the whole API. MSRV 1.89, pure tokio 1, rustls only (no TLS feature to enable, no openssl path). Pre-1.0 with a breaking minor every few weeks: pin the minor. Its `nkeys` 0.4 keeps curve25519-dalek on 4.x, which cargo-deny reports as RUSTSEC-2026-0620 until nats-io/nats.rs#1713 ships; the bug needs a nightly-only backend, so a service waives the id.
 - `async_nats::Client` is a cheap `Clone` over one multiplexed connection: in `AppState` by value, one per process.
 - `retry_on_initial_connect()` is **off by default**; without it the pod dies when NATS boots second. Also set `.name(..)`, `.request_timeout(Some(..))` (default 10 s) and `.event_callback(..)` to log reconnects.
 - JetStream for anything that must not be lost, core NATS for fire-and-forget and request-reply. Durable pull consumers only. `Nats-Msg-Id` deduplication makes the publish idempotent, not the handler: pair it with a unique key in Postgres.
-- **Tests**: `TEST_NATS_URL` when set, else the testcontainers-modules `nats` module with `Nats::default().with_cmd(&NatsServerCmd::default().with_jetstream())` and `.with_tag("2.14-alpine")` — the module default is `2.10.14` with JetStream off.
+- **Tests**: `TEST_NATS_URL` when set, else the testcontainers-modules `nats` module with `Nats::default().with_cmd(&NatsServerCmd::default().with_jetstream())` and `.with_tag("2.15-alpine")` — the module default is `2.10.14` with JetStream off.
 - Rejected: the legacy `nats` crate (blocking; crates.io marks it deprecated in favour of async-nats), `lapin`/RabbitMQ (a second broker to run and learn), `rdkafka` (C librdkafka in the build, heavier ops, the workload is not log-shaped).
 
 ### Cache (add when needed)
 
 - **redis 1.8** (redis-rs), features `tokio-comp`, `tokio-rustls-comp` (`rediss://` to a managed cache), `connection-manager`, `script` (a default, listed so `default-features = false` cannot drop `redis::Script`). BSD-3-Clause, already in `deny.toml`. MSRV 1.88.
 - One `aio::ConnectionManager` per process, in `AppState` by value: `Clone`, one multiplexed socket, reconnects itself with backoff. Commands take `&mut self`, so clone per call, never a `Mutex`. `get_connection_manager_with_config` connects eagerly; set the `ConnectionManagerConfig` response timeout to ~100 ms (default 500 ms) so a slow cache is not a slow API.
+- `rediss://`, and async-nats over TLS, take the process-wide rustls provider. The graph compiles two (`ring` through sqlx, `aws-lc-rs` through reqwest) and nothing installs one, so the first TLS connect panics (reproduced 16 December 2026). A service using either installs `aws_lc_rs` first in `main`: through `async_nats::rustls`, or with `rustls` as a direct dependency for `rediss://`.
 - A pool only for blocking commands: a multiplexed connection interleaves every caller, so one `BLPOP key 2` stalled an unrelated `GET` on a clone by 1.94 s (measured). A module that issues `BLPOP`/`BRPOP`/`BLMOVE`/`BZPOPMIN`/`XREAD BLOCK`/`WAIT` gets its own small `deadpool-redis` 0.23.1 pool, built with `Manager::new_with_config` and a response timeout longer than the block (the 500 ms default cancels a `BLPOP key 2`).
 - The `json` feature is the RedisJSON server module, not serde support; a `Json<T>` newtype over `serde_json` needs no feature. Keys `app:v1:entity:id`, every write has a TTL, `SCAN` never `KEYS`, an outage degrades to a miss and never a 500.
 - Pub/sub and streams belong to NATS, not Redis.
@@ -174,7 +178,7 @@ sea-orm 1.x → 2.0 — the renames that break nearly every pre-2026 snippet:
 name = "app"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 publish = false           # also required by cargo-deny, see deny.toml
 
 [workspace]
@@ -242,15 +246,16 @@ derive_more = { version = "2", features = ["full"] }
 strum = { version = "0.28", features = ["derive"] }
 # add when needed (verified to resolve and compile together with the above; not in Cargo.lock until you add them):
 # axum-extra = { version = "0.12", features = ["typed-header"] }
-# rig = { version = "0.45", features = ["rmcp"] }   # the facade; rig-core has no agents. Add "memory" for rig::memory (stores, windows, compaction), "test-utils" as a dev feature
-# rmcp = { version = "3", features = ["client", "macros", "transport-streamable-http-client-reqwest"] }   # rig-rmcp needs ^3.5
-# jsonwebtoken = { version = "11", features = ["aws_lc_rs"] }   |   argon2 = "0.6"   |   nutype = { version = "0.8", features = ["serde"] }   |   sha2 = "0.11"
-# async-nats = "0.50"   # jetstream, kv, object-store, service are defaults
+# rig = { version = "0.47", features = ["rmcp"] }   # the facade; rig-core has no agents. Add "memory" for rig::memory (stores, windows, compaction), "postgres" for its Postgres session store, "test-utils" as a dev feature
+# rmcp = { version = "3", features = ["client", "macros", "transport-streamable-http-client-reqwest"] }   # rig-rmcp needs ^3.9
+# jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }   |   argon2 = "0.6"   |   nutype = { version = "0.8", features = ["serde"] }   |   sha2 = "0.11"
+# async-nats = "0.53"   # jetstream, kv, object-store, service are defaults
 # redis = { version = "1.8", features = ["tokio-comp", "tokio-rustls-comp", "connection-manager", "script"] }
 # deadpool-redis = "0.23.1"   # only for blocking commands (BLPOP & co.)
+# rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }   # only for rediss://, see rust-redis
 
 [dev-dependencies]
-rstest = "0.28"
+rstest = "0.29"
 insta = { version = "1.49", features = ["json", "redactions"] }
 similar-asserts = "2"
 testcontainers-modules = { version = "0.15", features = ["postgres", "redis", "nats"] }
@@ -292,19 +297,23 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
+
+[workspace.lints.cargo]
+# cargo-machete checks this, with the ignore list above; this lint has none.
+unused_dependencies = "allow"
 ```
 
-Every lint name was checked against `clippy-driver -Whelp` on clippy 0.1.99. The tables are `[workspace.lints.*]` and both packages opt in with `[lints] workspace = true`; a member without that line inherits nothing. `too_many_lines` and `too_many_arguments` already come from `pedantic` and `all`; `mod_module_files` is deliberately absent because sea-orm-cli generates `entities/mod.rs`.
+Every lint name was checked against `clippy-driver -Whelp` on clippy 0.1.100. The tables are `[workspace.lints.*]` and both packages opt in with `[lints] workspace = true`; a member without that line inherits nothing. `too_many_lines` and `too_many_arguments` already come from `pedantic` and `all`; `mod_module_files` is deliberately absent because sea-orm-cli generates `entities/mod.rs`.
 
 The `migration/` crate depends on `sea-orm-migration = { version = "2", features = ["sqlx-postgres", "runtime-tokio-rustls"] }` plus `tokio = { version = "1.53", features = ["macros", "rt", "rt-multi-thread"] }` for the `migration/src/main.rs` binary that `sea-orm-cli migrate up` runs, and carries `[lints] workspace = true`.
 
-Levels stay in `Cargo.toml`; thresholds go in `clippy.toml` at the repo root: `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests`, `allow-dbg-in-tests` (all `true`, all scoped to the body of a `#[test]` function), `cognitive-complexity-threshold = 15` (default 25 is very permissive), `too-many-arguments-threshold = 5` (default 7; past 5, pass a struct).
+Levels stay in `Cargo.toml`; thresholds go in `clippy.toml` at the repo root: `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests`, `allow-dbg-in-tests` (all `true`; the scope is in Testing above), `cognitive-complexity-threshold = 15` (default 25 is very permissive), `too-many-arguments-threshold = 5` (default 7; past 5, pass a struct).
 
 ## rust-toolchain.toml
 
 ```toml
 [toolchain]
-channel = "1.99.1"
+channel = "1.100.1"
 components = ["rustfmt", "clippy", "llvm-tools-preview"]
 ```
 
@@ -398,7 +407,7 @@ repos:
 
 ## deny.toml
 
-`cargo deny init` writes `allow = []`, so the first `cargo deny check` always fails. This one is green on the whole stack (all four checks). Unknown keys are a hard parse error in cargo-deny 0.20, and `[[licenses.exceptions]]` has no `reason` field.
+`cargo deny init` writes `allow = []`, so the first `cargo deny check` always fails. This one is green on the baseline (all four checks); async-nats adds RUSTSEC-2026-0620, see Messaging. Unknown keys are a hard parse error, and `[[licenses.exceptions]]` has no `reason` field.
 
 ```toml
 [graph]
@@ -412,7 +421,7 @@ yanked = "deny"
 # An advisory is only ever waived here, with its RUSTSEC id and a reason, so
 # the waiver stays reviewable.
 ignore = [
-    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known flaw; sea-orm 2.0 has no jiff feature to move to" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, not vulnerable; jiff replaces it once a sea-orm release supports jiff 1" },
 ]
 
 [licenses]
@@ -499,7 +508,7 @@ pub enum AppError {
 
 - The lock file contains tower-http 0.6.11 (pulled by reqwest) next to 0.7.1. Both are on http 1 / tower 0.5; harmless.
 - `sea-query-binder` is stuck on sqlx 0.8. Its successor is `sea-query-sqlx` 0.9, which sea-orm 2.0 already brings in. Do not add either directly.
-- `testcontainers-modules` 0.15 requires testcontainers 0.27 while the standalone crate is at 0.28. Use the modules re-export for everything except container reuse: `ReuseDirective` / `with_reuse` sit behind testcontainers' `reusable-containers` feature, which modules does not re-export, so pin `testcontainers = "0.27"` explicitly next to it.
+- `testcontainers-modules` 0.15 requires testcontainers 0.27 while the standalone crate is at 0.29; modules 0.16 moves to it, and was under the five-day cooldown on 16 December 2026. Use the modules re-export for everything except container reuse: `ReuseDirective` / `with_reuse` sit behind testcontainers' `reusable-containers` feature, which modules does not re-export, so pin `testcontainers = "0.27"` explicitly next to it.
 - `reqwest-middleware` gates `json`, `query` and `form` behind its **own** features; enabling them on reqwest is not enough. `axum-tracing-opentelemetry` and its sdk are CC0-1.0, which no default cargo-deny allow list has.
 - `axum-valid` 0.25 pins validator 0.20; with validator 0.21 you get two `Validate` traits. Hence the own extractor.
 - cargo-nextest does not run doctests.
@@ -510,13 +519,13 @@ pub enum AppError {
 |---|---|---|
 | sqlx alone | no query builder, relations by hand | sea-orm (sqlx underneath) |
 | diesel | typed DSL, async is second-class | sea-orm |
-| Toasty | Tokio team, but pre-1.0 (0.11) and 78k downloads / 90 days | sea-orm; revisit 2027 |
+| Toasty | Tokio team, but pre-1.0 (0.12) and 138k downloads / 90 days | sea-orm; revisit 2027 |
 | actix-web | own middleware model for ~10 % throughput | axum |
-| Rocket | still the 2023 0.5 line (0.5.2, October 2026, is a patch); not tower-based, so tower-http and the OTel middleware do not apply | axum |
+| Rocket | still the 2023 0.5 line (0.5.4, November 2026, is a patch; 0.6 is a release candidate); not tower-based, so tower-http and the OTel middleware do not apply | axum |
 | Poem | no release in 15 months | axum |
 | garde + axum-valid | fine, 7x smaller community | validator + `Valid<T>` |
-| time | sea-orm 2.0 has a `with-time` feature, but moving now means a second migration once it supports jiff | chrono |
-| jiff | better API, and what chrono's maintainer recommends since winding chrono down (RUSTSEC-2026-0543), but sea-orm 2.0 has no jiff feature and the sqlx bridge is a small separate crate | chrono, with the advisory waived in `deny.toml`; move when sea-orm supports jiff |
+| time | works today, but moving now means a second migration once sea-orm supports jiff 1, see Types | chrono |
+| jiff | chrono's successor; no released sea-orm supports 1.x yet, see Types | chrono, until it does |
 | figment, envy | no release in 2+ years / dead | config |
 | mise, just | extra tools; Makefile is enough | Makefile + rust-toolchain.toml |
 | cargo-audit | covered by cargo-deny | cargo-deny |
@@ -532,7 +541,7 @@ pub enum AppError {
 | `nats` (legacy) | blocking client, deprecated on crates.io in favour of async-nats | async-nats |
 | lapin / RabbitMQ | a second broker to run and learn | async-nats |
 | rdkafka | C librdkafka in the build, heavier ops, workload is not log-shaped | async-nats |
-| axum-login | 13+ months idle | tower-sessions |
+| axum-login | one release in 16 months (0.19, November 2026) | tower-sessions |
 | tower_governor | 13+ months idle, and an in-process counter is per replica | rate limiting: Redis-backed, see `rust-redis` |
 | aide | smaller than utoipa, axum-only | utoipa |
 | swiftide, genai, rust-mcp-sdk | 10–100x smaller than rig / rmcp | rig, rmcp |

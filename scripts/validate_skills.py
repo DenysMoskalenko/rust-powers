@@ -66,7 +66,7 @@ ALLOWED_FENCES = {
 REPO_PATH_PATTERNS = ["tmp/research", "tmp/evals", "verify/", "evals/", "make evals", "scripts/validate_skills", "scripts/check_snippets", "scripts/build_eval_cases", "STACK.md"]
 
 # Cargo.toml sections that must match STACK.md verbatim.
-PINNED_CARGO_SECTIONS = ("[dependencies]", "[dev-dependencies]", "[workspace.lints.rust]", "[workspace.lints.clippy]")
+PINNED_CARGO_SECTIONS = ("[dependencies]", "[dev-dependencies]", "[workspace.lints.rust]", "[workspace.lints.clippy]", "[workspace.lints.cargo]")
 
 # A markdown link from one references/*.md to another. SKILL.md is the only index;
 # a reference may link to SKILL.md or to an anchor in itself, nothing else.

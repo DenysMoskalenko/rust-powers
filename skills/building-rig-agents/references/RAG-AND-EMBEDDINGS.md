@@ -3,7 +3,7 @@
 Read this file when the user wants an agent grounded in their own documents, semantic
 search, or tool-RAG for a large tool inventory.
 
-Verified against `rig` 0.45.0.
+Verified against `rig` 0.47.2.
 
 `MODEL` in a snippet is the model-id binding described under Model ids in SKILL.md.
 
@@ -148,6 +148,11 @@ the run before any provider I/O — a broken store fails loudly rather than sile
 answering ungrounded. It arrives as `Cancelled` with a reason starting `failed to
 retrieve dynamic context`, which a service answers 503 like any backend that is down.
 
+On the Claude models that bind thinking blocks, an agent with both history and
+`dynamic_context` loses its stored reasoning, or gets a 400, whenever the results change; see
+Request Patches in Hooks and Runner. There, give the agent a search tool instead: its result is
+a message of its own and leaves the earlier ones alone.
+
 Because it is a hook, it composes with your own hooks in registration order: register a
 stop policy *before* `dynamic_context` if it should prevent retrieval from happening.
 
@@ -202,7 +207,7 @@ They all implement the same `VectorStoreIndex` trait, so swapping the store does
 the agent code:
 
 ```toml
-rig = { version = "0.45", features = ["qdrant"] }
+rig = { version = "0.47", features = ["qdrant"] }
 ```
 
 ## Tool-RAG
@@ -216,27 +221,19 @@ A retrievable tool implements `ToolEmbedding` in addition to `Tool`:
 use rig::tool::ToolEmbedding;
 
 impl ToolEmbedding for Adder {
-    // Reconstruction cannot fail here, so borrow std's uninhabited error type
-    // instead of hand-rolling one.
-    type InitError = std::convert::Infallible;
     type Context = ();
-    type State = ();
 
     fn embedding_docs(&self) -> Vec<String> {
         vec!["Add two numbers together. Use for sums and totals.".into()]
     }
 
     fn context(&self) -> Self::Context {}
-
-    fn init(_state: Self::State, _context: Self::Context) -> Result<Self, Self::InitError> {
-        Ok(Adder)
-    }
 }
 ```
 
 `embedding_docs` is what gets embedded and matched against the user's query — write it as
 the question a user would ask, not as an API description. `Context` is serializable state
-persisted alongside the vector; `init` reconstructs the tool from it.
+persisted alongside the vector.
 
 Wire it up:
 
@@ -263,8 +260,8 @@ let agent = AgentBuilder::new(client.completion(MODEL))
 `retrieved_tools(n, index, toolset)` fetches the `n` most relevant tool definitions per
 request and offers only those to the model; called tools are executed from the toolset.
 
-Note the method name: in 0.45 `dynamic_tools(..)` means *runtime-defined* tools, not
-retrieved ones. Website snippets using `dynamic_tools(2, index, toolset)` will not compile.
+Note the method name: in 0.47 `dynamic_tools(..)` means *runtime-defined* tools, not
+retrieved ones. The `dynamic_tools(2, index, toolset)` of rig 0.40 does not compile.
 
 ## Beyond Top-K
 

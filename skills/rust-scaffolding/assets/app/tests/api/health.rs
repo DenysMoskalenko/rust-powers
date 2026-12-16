@@ -1,6 +1,5 @@
 //! The probes an orchestrator calls. Cheap to test and easy to break: a readiness
 //! handler that grows a real query stops being a probe and starts being an outage.
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "test helpers")]
 
 use axum::http::StatusCode;
 use serde_json::json;

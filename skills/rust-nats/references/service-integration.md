@@ -35,9 +35,31 @@ neither `AppState` nor `test_app()`. Only a handler that publishes needs them in
 
 ## Settings
 
-A `MessagingSettings { url: SecretString }` section beside the existing ones, read as `APP__MESSAGING__URL`. The URL is a secret because a token or a `.creds`
-path rides in it. Local default `nats://localhost:4222`; the compose service (`nats:2.14-alpine`
+A `MessagingSettings { url: String }` section beside the existing ones, read as
+`APP__MESSAGING__URL`. Credentials never go in the URL: async-nats ignores `token@` and `user:pass@`
+there and connects without them, so the server answers `AuthorizationViolation`. A server with auth
+gets a second setting, such as `token: Option<SecretString>`. `connect` below takes only the
+URL, so add the `ConnectOptions::token(..)` call there.
+
+A server that requires TLS, by a `tls://` URL or in its own greeting, needs a rustls provider
+installed first in `main`:
+
+```rust
+// `Err` means one is already installed.
+let _ = async_nats::rustls::crypto::aws_lc_rs::default_provider().install_default();
+```
+
+Without it the connection panics in a background task: `connect()` still returns `Ok`, the client
+stays `Pending` and every call on it fails. The module is there because reqwest turns on rustls's
+`aws-lc-rs` feature; without reqwest, turn on async-nats's own.
+
+Local default `nats://localhost:4222`; the compose service (`nats:2.15-alpine`
 with `-js`) and the CI `services:` entry are in `rust-tooling`'s optional-services block.
+
+`cargo deny check` fails with RUSTSEC-2026-0620 once async-nats is in the lock file: its `nkeys` 0.4
+keeps curve25519-dalek on 4.x, and only 5.1 is patched. The bug is in the AVX-512 backend, which 4.x
+compiles on nightly only, so waive the id in `deny.toml` with that reason, and drop the waiver once
+an async-nats release moves to a newer `nkeys`.
 
 ## Publishing from a handler
 
@@ -232,7 +254,8 @@ HTTP and stays there.
 A `TimedOut` publish has an unknown outcome: the client keeps it buffered and sends it after the
 reconnect, so a caller that retries its 503 publishes twice. When the caller may retry, derive
 `event_id` from something the retry repeats, such as its `Idempotency-Key`, or write an outbox row
-instead.
+instead. An event that announces a database write always takes the outbox: the row stays committed
+when this publish fails, and nothing sends the event later.
 
 ```rust
 // In a handler: the map is the only place NATS meets HTTP.
@@ -554,9 +577,7 @@ fn dlq_headers(original: Option<&HeaderMap>, reason: &str) -> HeaderMap {
             headers.append(name.clone(), value.clone());
         }
     }
-    // `HeaderValue::from(&str)` panics on a line break, and an error message
-    // may carry one.
-    headers.insert("Dlq-Reason", reason.replace(['\r', '\n'], " "));
+    headers.insert("Dlq-Reason", reason);
     headers
 }
 
@@ -644,7 +665,7 @@ mod tests {
     async fn poison_lands_in_the_dead_letter_stream() -> anyhow::Result<()> {
         // Its own server, not `TEST_NATS_URL`: `run` uses fixed stream names.
         let nats = Nats::default().with_cmd(&NatsServerCmd::default().with_jetstream());
-        let container = nats.with_tag("2.14-alpine").start().await?;
+        let container = nats.with_tag("2.15-alpine").start().await?;
         let port = container.get_host_port_ipv4(4222).await?;
         let url = format!("nats://{}:{port}", container.get_host().await?);
         let ctx = jetstream::new(async_nats::connect(url).await?);
@@ -717,7 +738,7 @@ awaits no JetStream call: the worker declares the streams and opens the consumer
 reads while NATS is down and a publish answers 503 until the stream exists.
 
 ```rust
-let messaging = messaging::start(settings.messaging.url.expose_secret(), |ctx, stop| {
+let messaging = messaging::start(&settings.messaging.url, |ctx, stop| {
     worker::run(ctx, db.clone(), "orders-worker".to_owned(), stop) // "The worker task" above
 })
 .await?;
