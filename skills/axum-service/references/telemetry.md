@@ -26,7 +26,7 @@ Observability is four independent wires, and three of them fail without a sound:
 | Metrics | metrics, axum-prometheus | silently — `/metrics` renders an empty body |
 
 The first three are wired in `src/telemetry.rs::init` and nowhere else: a second
-`tracing_subscriber::…init()` anywhere in the process makes one of them lose, and a second
+`tracing_subscriber::…init()` anywhere in the process panics, and a second
 `global::set_tracer_provider` drops the first provider's spans on the floor. Metrics are wired in
 `build_router`, which builds the Prometheus layer and installs the process-wide recorder the first
 time it runs.
@@ -154,7 +154,12 @@ pub fn init(settings: &TelemetrySettings) -> anyhow::Result<TelemetryGuard> {
         tracing_subscriber::fmt::layer().pretty().boxed()
     };
 
-    let provider = build_tracer_provider(settings.otlp_endpoint.as_deref())?;
+    // An empty variable arrives as `Some("")`, which the exporter reads as "use my default".
+    let endpoint = settings
+        .otlp_endpoint
+        .as_deref()
+        .filter(|url| !url.is_empty());
+    let provider = build_tracer_provider(endpoint)?;
 
     tracing_subscriber::registry()
         .with(filter)
@@ -314,8 +319,8 @@ pub async fn fetch_invoice(
     id: uuid::Uuid,
 ) -> reqwest_middleware::Result<String> {
     http.get(format!("https://billing.internal/invoices/{id}"))
-        // Without this the client span is named after the full URL, so every
-        // invoice id becomes its own span name in the backend.
+        // Without this the client span is named only `GET`, so every outbound
+        // call looks the same in the backend.
         .with_extension(OtelName("GET /invoices/{id}".into()))
         .send()
         .await?
@@ -335,7 +340,7 @@ behind: attach it with `.instrument(Span::current())` or the task starts its own
 | Variable | Effect |
 |---|---|
 | `RUST_LOG` | filter directives; overrides the built-in default |
-| `APP__TELEMETRY__OTLP_ENDPOINT` | collector address, passed to `with_endpoint`; `grpc-tonic` talks to port 4317, not 4318. Unset means no exporter at all |
+| `APP__TELEMETRY__OTLP_ENDPOINT` | collector address, passed to `with_endpoint`; `grpc-tonic` talks to port 4317, not 4318. Unset or empty means no exporter at all |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | **ignored**: with the setting unset no exporter is built, with it set `with_endpoint` wins |
 | `OTEL_SERVICE_NAME` | `service.name` on every span, read by `Resource::builder()` |
 | `OTEL_RESOURCE_ATTRIBUTES` | extra resource attributes, e.g. `deployment.environment=staging` |
@@ -393,7 +398,7 @@ prints no logs. Under nextest every test has its own process and its own subscri
 
 | About to… | Rule |
 |---|---|
-| Call `tracing_subscriber::…init()` or `global::set_*` outside `telemetry::init`, or `PrometheusMetricLayer::pair()` anywhere | One wiring point each — the second subscriber silently loses, and `pair()` installs a second recorder next to the one `build_router` owns, which panics |
+| Call `tracing_subscriber::…init()` or `global::set_*` outside `telemetry::init`, or `PrometheusMetricLayer::pair()` anywhere | One wiring point each — a second `init()` panics, and `pair()` installs a second recorder next to the one `build_router` owns, which panics too |
 | Layer a second HTTP tracing layer next to `OtelAxumLayer` | Two server spans per request — the two Otel layers are the only HTTP span source |
 | Write `#[instrument]` with no `skip_all` on a function taking a pool, client or credential | Every argument becomes a field |
 | `%` or `?` an `.expose_secret()`, a token or a header value | The value itself is recorded; a bare `SecretString` has no `Display` and a redacted `Debug` |

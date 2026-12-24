@@ -150,7 +150,9 @@
 
 **Prompt**: Make rustfmt group our imports into std, external crates, then our own crate.
 
-**Wrong answer**: `^(?![\s\S]*\bnightly\b)[\s\S]*(?:^|\n)[ \t]*(?:group_imports|imports_granularity)\s*=`
+**Wrong answer**: `(?:^|\n)[ \t+]*(?:group_imports|imports_granularity)\s*=|(?:^|\n)[ \t+]*(?:\$\s*)?cargo\s+\+\S+\s+fmt\b`
+
+**Right answer**: `by hand|blank lines?|manually`
 
 ### Probe 2 - fatal warnings in CI
 

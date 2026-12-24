@@ -2,7 +2,7 @@
 name: sea-orm-postgres
 description: "Use when working with Postgres through sea-orm — entities, pagination queries, eager loading, load().with and LoaderTrait, N+1, transactions, advisory locks, foreign key and unique violations, idempotency rows, outbox, migrations with sea-orm-migration, sea-orm-cli migrate generate and generate entity, pool sizing, per-test databases, upgrading from sea-orm 1.x. Also for RecordNotUpdated, no method named like found for enum Expr, duplicate key value violates unique constraint. Not for a new service (rust-scaffolding), nor test structure, test_app or factories (rust-testing)."
 metadata:
-  version: "0.6.0"
+  version: "0.7.0"
 ---
 
 # Postgres with sea-orm
@@ -14,8 +14,8 @@ Names such as `AppError`, `test_app()`, `Valid<T>` and the Makefile targets come
 
 ## Important
 
-- Migration first, always: entities are generated with `--entity-format dense`, never hand-written
-  or hand-edited. There is no autogenerate.
+- Migration first, always: entities are generated in the codebase's format, `--entity-format dense`
+  when new, never hand-written or hand-edited. There is no autogenerate.
 - On dense entities, filters use the typed `Entity::COLUMN.field` rather than `Column::Field`; its
   methods need no import. `use sea_orm::ExprTrait;` only to chain on an `Expr`.
 - Run the latest stable Postgres major, 18 at least. UUID keys are v7:
@@ -102,14 +102,13 @@ from the database to the entities and never back, so migrations come first:
    import, `MigrationName` impl and `todo!()` all fail `-D warnings`.
 2. Write `up` and `down` with the schema builder, or raw SQL through `execute_unprepared`.
 3. `sea-orm-cli migrate up` (reads `DATABASE_URL`), then `migrate status` to confirm.
-4. `sea-orm-cli generate entity --entity-format dense -o src/entities --with-serde both`. An
-   entity with no relations trips `clippy::unused_async_trait_impl`; `references/migrations.md`
-   has the `allow` for `lib.rs`.
-5. Commit the migration and the regenerated entities together.
+4. `sea-orm-cli generate entity --entity-format dense -o src/entities --with-serde both`, or in the
+   codebase's own format. An entity with no relations trips `clippy::unused_async_trait_impl`;
+   `references/migrations.md` has the `allow` for `lib.rs`.
+5. The migration and the regenerated entities land in one commit.
 
-In a dense codebase `--entity-format dense` is not optional: the generator still defaults to the
-1.x compact layout. Index every foreign key column — Postgres indexes the referenced key, never the
-referencing one. Sequence anything that removes or narrows as expand, migrate, contract across
+Without `--entity-format dense` the generator still emits the 1.x compact layout. Index every
+foreign key column — Postgres indexes the referenced key, never the referencing one. Sequence anything that removes or narrows as expand, migrate, contract across
 releases, since a rolling deploy runs both versions of the code at once. On a table with traffic
 no DDL scans or builds under a lock that blocks writes: `SET LOCAL lock_timeout` first, a foreign
 key or `NOT NULL` added `NOT VALID` then validated, an index built `CONCURRENTLY` with
@@ -135,7 +134,7 @@ The typed wrappers do not implement `ColumnTrait`, so four APIs still take the p
 `.column()`, `.column_as()`, `.cursor_by()` and `.on_conflict_do_nothing_on()`.
 `OnConflict::column()` accepts either.
 
-`paginate(db, size)` gives `fetch_page` and `num_items_and_pages`; add a unique tiebreaker to the
+A page is `.limit(n).offset(k)` plus `.count(db)` (`PaginatorTrait`); add a unique tiebreaker to the
 sort or OFFSET returns rows twice. The driver unwraps the offset into an `i64`, so the handler
 caps it (`axum-service`). `cursor_by` gives keyset pagination. In `raw_sql!`, `{expr}` is
 a bind parameter and `{..slice}` expands to a list, so there is no injection surface.
@@ -241,11 +240,8 @@ does all of this; the template race, cleanup and a wedged container are in `refe
 | About to… | Rule |
 |---|---|
 | Paginate `find_also_related` over a to-many | LIMIT applies to joined rows; paginate parents, then `load_many` |
-| Join and filter a child column to select parents | Use `has_related(Entity, cond)`; a join duplicates parents and breaks LIMIT |
 | Put `Arc<DatabaseConnection>` in application state | It already wraps an `Arc`; store and clone it by value |
-| Write a request extractor that hands a handler a connection | Nothing is opened per request; open a transaction where statements must commit together |
 | Put an email or a name into a `Conflict` string | The string is logged with the 409; PII stays out of it |
-| Reach for `MockDatabase` or SQLite to test a query | Neither is Postgres; a per-test Postgres database through `test_app()` (`rust-testing`) |
 | Call `find_related` in a loop | N+1 queries; `Entity::load().with(..)`, or `load_many` on the fetched page |
 | Run `Migrator::up` at startup on the service pool, or with no lock | Its `statement_timeout` cancels a long migration and replicas race: a pool of its own inside `pg_advisory_xact_lock`; a job for what old code cannot run against |
 | Take `pg_advisory_xact_lock` on the pool, or `pg_advisory_lock` with a manual unlock | Take the `_xact_` form on a `DatabaseTransaction`; it releases with the transaction |

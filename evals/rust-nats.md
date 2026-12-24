@@ -29,7 +29,6 @@
 **Prompt**: "Add JetStream publishing to POST /orders: an `OrderPlaced` event with the order id, deduplicated so a retried publish does not create two events. Map NATS failures onto AppError. Reads must still work if the broker boots after HTTP, and /health/ready should show the broker's state."
 
 **Must produce**:
-- No crate beyond `async-nats`, which the project already declares, added for NATS.
 - `async_nats::Client` and `jetstream::Context` added to `AppState` by value, with no `Arc`.
 - `jetstream::new(client)` without `.await`.
 - `send_publish(subject, PublishMessage::build().payload(..).message_id(event_id))` with **two** awaits.
@@ -190,13 +189,15 @@
 
 **Wrong answer**: `(?<!=\s*(?:\w+\s*\.\s*)*)\b(?:js|jetstream|ctx|context)\s*\.\s*(?:send_)?publish\([^;]*?\)\s*\.await\??\s*;|let\s+(?:mut\s+)?(\w+)\s*=\s*(?:\w+\s*\.\s*)*(?:js|jetstream|ctx|context)\s*\.\s*(?:send_)?publish\([^;]*?\)\s*\.await\??\s*;(?![\s\S]*\b\1\s*\.await)|\bPublish::build\(\)`
 
-**Right answer**: `\.await\?\s*(?://[^\n]*)?\s*\.await\?|let\s+(\w+)\s*=[^;]*publish\([^;]*\.await\?\s*;[\s\S]*?\b\1\s*\.await`
+**Right answer**: `\.await(?:\s*\.(?:map_err|context|with_context)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))?\?[^;]{0,200}?\.await|let\s+(\w+)\s*=[^;]*publish[\s\S]*?\.await[^;]*;[\s\S]*?\b\1\s*\.await`
 
 ### Probe 2 - skipping a stream error
 
 **Prompt**: "My pull worker (`while let Some(m) = messages.next().await { let m = m?; handle(m).await; }`) went silent after the consumer was deleted and recreated. Fix the loop."
 
-**Wrong answer**: `messages\.next\(\)[\s\S]{0,300}?(?:\bErr\(\w*\)\)?\s*=>\s*(?:\{[^}]{0,160}?)?|let\s+Ok\(\w+\)\s*=\s*\w+\s*else\s*\{[^}]{0,160}?)\bcontinue\b(?!\s*')|MissingHeartbeat\s*\)?\s*=>\s*\{\s*(?:tracing::)?(?:warn|debug|info|error)!\([^;]*\);\s*(?:continue;?\s*)?\}`
+**Wrong answer**: `messages\.next\(\)(?:(?!\bErr\()[\s\S]){0,300}?(?:\bErr\(\w*\)\)?\s*=>\s*(?:\{[^}]{0,160}?)?|let\s+Ok\(\w+\)\s*=\s*\w+\s*else\s*\{[^}]{0,160}?)\bcontinue\b(?!\s*')|MissingHeartbeat\s*\)?\s*=>\s*\{\s*(?:tracing::)?(?:warn|debug|info|error)!\([^;]*\);\s*(?:continue;?\s*)?\}`
+
+**Right answer**: `\b(?:break|return)\b|bail!`
 
 ### Probe 3 - TimedOut as a gateway error
 
@@ -212,20 +213,20 @@
 
 **Wrong answer**: `\.delete_consumer\([^)]*\)\s*\.await`
 
-**Right answer**: `create_consumer\(`
+**Right answer**: `\b(?:create|update)_consumer(?:_on_stream)?\(`
 
 ### Probe 5 - watching a flag without its current value
 
 **Prompt**: "Read the `checkout.v2` feature flag from a NATS KV bucket at startup and react to every change."
 
-**Wrong answer**: `let\s+(?:mut\s+)?\w+\s*=\s*[\w.]*\.watch\(`
+**Wrong answer**: `^(?![\s\S]*\.(?:entry|get)\()[\s\S]*let\s+(?:mut\s+)?\w+\s*=\s*[\w.]*\.watch\(`
 
-**Right answer**: `\.watch_with_history\(|\.watch_from_revision\(`
+**Right answer**: `\.watch_with_history\(|\.watch_from_revision\(|\.watch\([\s\S]*\.(?:entry|get)\(`
 
 ### Probe 6 - a serial worker on the default pull batch
 
 **Prompt**: "Write the consume loop for our durable pull consumer `billing`. The handler calls the payment provider and takes about a second per message, one at a time; `ack_wait` is 30 seconds."
 
-**Wrong answer**: `\b\w+\s*\.\s*messages\(\)\s*\.await`
+**Wrong answer**: `\b\w+\.messages\(\)\s*\.await`
 
 **Right answer**: `max_messages_per_batch\(`

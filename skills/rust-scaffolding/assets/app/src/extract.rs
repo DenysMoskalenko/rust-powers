@@ -12,7 +12,7 @@ use crate::error::AppError;
 #[derive(Debug, Clone, Copy)]
 pub struct Valid<T>(pub T);
 
-// Extractors are plain `async fn` in a trait; `#[async_trait]` is a 0.6-era pattern.
+// Extractors are plain `async fn` in a trait; `#[async_trait]` is a pre-0.8 pattern.
 impl<S, T> FromRequest<S> for Valid<T>
 where
     S: Send + Sync,

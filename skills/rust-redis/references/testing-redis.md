@@ -48,8 +48,8 @@ parallelism.
 The alternatives do not. `FLUSHDB` on a dedicated database index is correct only with
 `test-threads = 1` or one index per test, and Redis has 16 by default - with tests running
 concurrently in separate processes, one test's `FLUSHDB` wipes another's data. A container per
-test is correct and only costs about 200 ms to start, but it multiplies the 409 race below by the
-number of tests and leaves N containers to clean up; one shared container is the simpler shape.
+test is correct and only costs about 200 ms to start, but it leaves N containers to clean up; one
+shared container is the simpler shape.
 
 ## The fixture and the tests
 
@@ -321,12 +321,10 @@ optimise.
 
 The compose `redis` service (`redis:8-alpine`) and the CI `services:` entry that exports
 `TEST_REDIS_URL` live in `rust-tooling`'s optional-services block, next to NATS; the fixture
-above is the fallback for a machine without either. Two flags on that service matter here:
-`--save "" --appendonly no` turns off persistence, which a cache does not want and which is the
-main source of surprise latency in a test run, and `--maxmemory-policy noeviction` (the server
-default, spelled out) is what a Redis holding leases, idempotency markers or revoked tokens
-needs in production too: under memory pressure `allkeys-lru` - and every `volatile-*` policy,
-since all those keys carry TTLs - silently drops a lease (two holders), a marker (a duplicate
+above is the fallback for a machine without either. In production a Redis holding leases,
+idempotency markers or revoked tokens needs `--maxmemory-policy noeviction`, the server default:
+under memory pressure `allkeys-lru` - and every `volatile-*` policy, since all those keys carry
+TTLs - silently drops a lease (two holders), a marker (a duplicate
 side effect) or a revocation (a stolen token that works again). `allkeys-lru` is right for the
 instance that caches, and that is also where limiter buckets and negative-cache entries go: the
 client decides how many of those exist, so on `noeviction` they grow until writes are refused. A

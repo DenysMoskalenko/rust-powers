@@ -27,8 +27,9 @@ gates `MockDatabase`.
 Build the pool once at startup and hold it in application state.
 
 ```rust,verify
-use sea_orm::{ConnectOptions, Database, DatabaseConnection, DbErr};
 use std::time::Duration;
+
+use sea_orm::{ConnectOptions, Database, DatabaseConnection, DbErr};
 
 use crate::config::DB_STATEMENT_TIMEOUT;
 
@@ -80,9 +81,9 @@ it in one place — `.sqlx_logging(cfg!(debug_assertions))`, or a `settings.data
 boolean — and keep `RUST_LOG=info`. sqlx 0.9 emits native `tracing` events with target
 `sqlx::query` (no `log` bridge), so a `tracing_subscriber::Layer` on that target can collect
 them. Slow-query logging is
-`sqlx_slow_statements_logging_settings(level, threshold)`, which takes a `log::LevelFilter` and
-therefore needs the `log` crate as a direct dependency. The `tracing-spans` feature plus
-`record_stmt_in_spans(true)` attaches the SQL to the surrounding span instead.
+`sqlx_slow_statements_logging_settings(level, threshold)`, ignored while `sqlx_logging` is false:
+keep that on with `sqlx_logging_level(log::LevelFilter::Off)`, which needs the `log` crate as a
+direct dependency. The `tracing-spans` feature opens an INFO span with the SQL per statement.
 
 ## The connection in application state
 

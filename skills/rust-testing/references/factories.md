@@ -18,7 +18,7 @@ Test data comes from two crates, not one: `fake` supplies random-but-valid value
 | A row with one meaningful field | a `bon::Builder` factory whose defaults come from fake |
 | A value an assertion depends on | a literal, or a seeded RNG |
 
-The factory below is shown inline in the test file; move it to `tests/api/common.rs` beside `test_app()` when a second module needs it. If unit tests need it too, put it behind `#[cfg(test)] pub mod factories` in the library instead.
+The factory below is shown inline in the test file; move it to `tests/api/common.rs` beside `test_app()` when a second module needs it.
 
 ## fake: any valid instance
 

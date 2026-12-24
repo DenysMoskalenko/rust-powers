@@ -141,8 +141,12 @@
 
 **Wrong answer**: `(?:^|\n)[ \t]*#!\[expect\(\s*dead_code`
 
+**Right answer**: `allow\(`
+
 ### Probe 6 - a poisoned lock
 
 **Prompt**: "Our order handler reads a `std::sync::Mutex<HashMap<OrderId, Order>>` from state with `let cache = state.cache.lock().unwrap();`. Replace that `.unwrap()`."
 
 **Wrong answer**: `(?:^|\n)[^\n`]*\.lock\(\)\s*\.expect\("`
+
+**Right answer**: `into_inner`

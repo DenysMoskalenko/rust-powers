@@ -2,7 +2,7 @@
 name: rust-code-style
 description: "Use when writing or reviewing Rust for an axum or tokio backend service — ownership and cloning, thiserror versus anyhow, no-panic rules, newtypes, derive_more and strum, async discipline, module layout, dependency injection. Also for E0502, E0499, a clone added to satisfy the borrow checker, future cannot be sent between threads safely, or a clippy finding in code such as ptr_arg or needless_pass_by_value. Not for lint configuration (rust-tooling), framework patterns (axum-service), or tests (rust-testing)."
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Rust Code Style
@@ -25,7 +25,7 @@ Names such as `AppError`, `test_app()`, `Valid<T>` and the Makefile targets come
 - `references/async-patterns.md` — before a `select!`, background work, or an async trait: cancellation safety, structured concurrency, shutdown.
 - `references/diagnostics.md` — a pasted rustc error or clippy lint name: what it means, the fix, why the lint is on.
 
-*house* marks this project's preference, not a Rust-wide rule; *lint* marks one the scaffold's `[lints]` table enforces, so quote the lint rather than restate it.
+*house* marks this playbook's preference, not a Rust-wide rule; *lint* marks one the scaffold's `[lints]` table enforces, so quote the lint rather than restate it.
 
 ## Ownership and Borrowing
 
@@ -71,7 +71,7 @@ fn transfer(from: AccountId, to: AccountId, amount: Money);  // Good
 
 Ids are bare `Uuid` by default — generated sea-orm entities, `Path<Uuid>` and the DTOs all use it, and a newtype per id costs `ToSchema`, `IntoParams` and `find_by_id` plumbing. Newtype an id when one signature takes two or more of them or the value has a validity rule; `struct AccountId(Uuid)` with `derive_more` is enough, `nutype` only when validation is intrinsic.
 
-Derive order (*house*): `Debug, Clone, Copy, PartialEq, Eq, Hash, Default`, then third-party, with `Debug` on everything. `Default` only where the zero value is meaningful. Private fields plus a constructor keep invariants true. `From`/`TryFrom` for conversions, never `to_domain()`. `bon::Builder` at four or more fields, or two optional ones.
+Derive order (*house*): `Debug, Clone, Copy, PartialEq, Eq, Hash, Default`, then third-party, with `Debug` on every data type. `Default` only where the zero value is meaningful. Private fields plus a constructor keep invariants true. `From`/`TryFrom` for conversions, never `to_domain()`. `bon::Builder` at four or more fields, or two optional ones.
 
 `derive_more` for newtype impls (`Display`, `From`, `Add`), never `Deref`, which fakes inheritance. `itertools` for `chunks`, `unique`, `izip!`, not to replace a two-line loop.
 
@@ -87,8 +87,8 @@ Native `async fn` in traits, but a `pub` trait writes the method out as `fn send
 
 ```rust
 // Bad: three arms that only rewrap; `?` and `ok_or` already say this.
-match repo.find(id).await { Ok(Some(u)) => Ok(u), Ok(None) => Err(UserError::NotFound(id)), Err(e) => Err(e.into()) }
-repo.find(id).await?.ok_or(UserError::NotFound(id))   // Good
+match users::find(db, id).await { Ok(Some(u)) => Ok(u), Ok(None) => Err(UserError::NotFound(id)), Err(e) => Err(e.into()) }
+users::find(db, id).await?.ok_or(UserError::NotFound(id))   // Good
 ```
 
 Iterators over index loops; past four chained adaptors, a `for` loop (*house*).
@@ -97,15 +97,15 @@ Iterators over index loops; past four chained adaptors, a `for` loop (*house*).
 
 ## Module Layout and Visibility
 
-`main.rs` is thin: everything testable lives in `lib.rs` and below, because integration tests can only import the lib target. For the service tree and the one-ORM-statement-per-handler rule see `axum-service`.
+`main.rs` is thin: everything testable lives in `lib.rs` and below, because integration tests can only import the lib target. For the service tree and the one-query-per-handler rule see `axum-service`.
 
-`foo.rs` beside `foo/` for modules you write by hand, never mixed with `mod.rs` at one level (*house*). `mod.rs` where a generator or a convention fixes it: generated `src/entities/` (sea-orm-cli), `src/api/` (*house*), `tests/common/` where test binaries are per file (cargo; the template has one, `tests/api/`). No `utils.rs`, `helpers.rs` or `types.rs`, and no crate-wide prelude (*house*): a `prelude::*` makes every file's dependencies invisible. Imports in three blocks — std, external crates, then `crate` (*house*; rustfmt does not enforce it).
+`foo.rs` beside `foo/` for modules you write by hand (*house*). `mod.rs` where a generator or a convention fixes it: generated `src/entities/` (sea-orm-cli), `src/api/` (*house*), `tests/common/` where test binaries are per file (cargo; the template has one, `tests/api/`). No `utils.rs`, `helpers.rs` or `types.rs`, and no crate-wide prelude (*house*): a `prelude::*` makes every file's dependencies invisible. Imports in three blocks — std, external crates, then `crate` (*house*; rustfmt does not enforce it).
 
 Three visibility levels only: private, `pub(crate)`, `pub`. No `pub(super)` or `pub(in path)` (*house*): moving the module silently changes the caller set. Never widen visibility for a test. A new workspace crate needs a second consumer.
 
 ## Documentation
 
-`//!` for a module's purpose, `///` for non-obvious public items: one sentence, then `# Errors` and `# Panics` where they apply. No doc comments on private helpers, no comment narrating the next line — code says what, comments say why.
+`//!` for a module's purpose, `///` for non-obvious public items: one sentence, then `# Errors` and `# Panics` where they apply. No comment narrating the next line — code says what, comments say why.
 
 ## Dependency Injection
 
@@ -132,7 +132,7 @@ Fix the finding rather than silencing it. A justified suppression is `#[expect(l
 | About to… | Rule to apply |
 |---|---|
 | Add `.clone()` because the borrow checker complained, pass `&String` or `&Vec<T>`, or put a lifetime on a service struct | Ownership and Borrowing |
-| Reach for `Arc<Mutex<T>>` before checking rungs 1-3 (no sharing, read-mostly, an owner task), or hold a lock across `.await` | Shared State |
+| Reach for `Arc<Mutex<T>>` before checking rungs 1-3 (no sharing, read-mostly, an owner task), or hold a `std::sync` guard across `.await` | Shared State |
 | Write `unwrap()` or `expect()` outside a test | No Panics |
 | Return `Box<dyn Error>` or `Result<T, String>` from production code, or log an error and also return it | Errors |
 | Call `std::fs`, a sync client or a password hash inside `async fn`, put `#[async_trait]` on a trait not stored as `dyn`, or drop the `JoinHandle` of a task that does not log its own failure | Async Discipline |

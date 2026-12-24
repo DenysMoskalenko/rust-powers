@@ -31,9 +31,10 @@ the parent.
 nested paths in one call.
 
 ```rust,verify
-use crate::entities::{post, user};
 use sea_orm::{ConnectionTrait, DbErr, EntityLoaderTrait};
 use uuid::Uuid;
+
+use crate::entities::{post, user};
 
 // Two statements, whatever the row counts:
 //   SELECT ... FROM "user" WHERE "user"."id" = $1 LIMIT $2
@@ -81,8 +82,9 @@ are wanted rather than `ModelEx`. The returned vector is index-aligned with the 
 do not look rows up by id.
 
 ```rust,verify
-use crate::entities::{post, user};
 use sea_orm::{ConnectionTrait, DbErr, EntityTrait, LoaderTrait};
+
+use crate::entities::{post, user};
 
 // Two statements: the parents, then one batched IN over the children.
 pub async fn users_and_posts<C: ConnectionTrait>(
@@ -112,9 +114,10 @@ One LEFT JOIN. `find_with_related` consolidates rows by parent and yields
 `Vec<(Model, Vec<Model>)>`; `find_also_related` leaves them flat as `Vec<(Model, Option<Model>)>`.
 
 ```rust,verify
-use crate::entities::{post, user};
 use sea_orm::{ConnectionTrait, DbErr, EntityTrait};
 use uuid::Uuid;
+
+use crate::entities::{post, user};
 
 // One parent, so the join has nothing to duplicate. Good fit.
 pub async fn one_user_with_posts<C: ConnectionTrait>(
@@ -141,8 +144,9 @@ is a poor fit for a list of wide parents.
 Filtering parents by a predicate on their children is not a join problem.
 
 ```rust,verify
-use crate::entities::{post, user};
 use sea_orm::{ConnectionTrait, DbErr, EntityTrait};
+
+use crate::entities::{post, user};
 
 // SELECT ... FROM "user" WHERE EXISTS(SELECT 1 FROM "post" WHERE "post"."published" = $1
 //                                     AND "user"."id" = "post"."user_id")
@@ -168,10 +172,11 @@ the **target entity**, not the field: a field `posts: HasMany<post::Entity>` pro
 `relation_enum = "..."` to disambiguate.
 
 ```rust,verify
-use crate::entities::{post, user};
 use sea_orm::{
     ConnectionTrait, DbErr, EntityTrait, QuerySelect, RelationTrait, query::JoinType,
 };
+
+use crate::entities::{post, user};
 
 pub async fn names_and_titles<C: ConnectionTrait>(
     db: &C,
@@ -281,9 +286,8 @@ async fn load_many_issues_two_statements_whatever_the_user_count() {
 
 The same callback over the naive loop counts six. In a running service the answer is in the
 log instead: with `sqlx_logging` on, a request that logs the same
-`SELECT ... WHERE "user_id" = $1` fifty times is N+1, and the `tracing-spans` feature with
-`record_stmt_in_spans(true)` attaches each SQL to the surrounding span. A `tracing` subscriber
-is the wrong counter in a test: `set_default` is per thread and `tracing` caches whether a call
+`SELECT ... WHERE "user_id" = $1` fifty times is N+1. A `tracing` subscriber is the
+wrong counter in a test: `set_default` is per thread and `tracing` caches whether a call
 site is enabled, so under `cargo test`, where tests share a process, a thread with no subscriber
 can get the call site cached as disabled and the scoped subscriber then misses its events.
 

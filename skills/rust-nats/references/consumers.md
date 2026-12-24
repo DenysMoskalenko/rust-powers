@@ -190,11 +190,11 @@ messages the process still holds, and every expiry counts toward `max_deliver`. 
 `ack_wait`. The same number bounds a deploy: whatever was pulled and not handled at shutdown is
 redelivered only after `ack_wait`.
 
-`consumer.fetch().max_messages(n).expires(d).messages().await?` is one bounded batch: it ends
-after `n` messages or `d` elapsed, whichever first. This is the shape for cron-style draining,
-for tests, and for "process at most 100 then stop". `batch()` is the same without waiting for
-`expires` when the batch is already full. Neither belongs in a `loop {}` as a stand-in for
-`messages()`: each fetch is a round trip and a pause.
+`consumer.fetch().max_messages(n).expires(d).messages().await?` is one bounded batch: what is
+available now, at most `n`; it waits, up to `d`, only when nothing is there. This is the shape for
+cron-style draining, for tests, and for "process at most 100 then stop". `batch()` waits for all
+`n` or for `d`. Neither belongs in a `loop {}` as a stand-in for `messages()`: each fetch is a
+round trip and a pause.
 
 ```rust,verify
 //! A bounded batch: cron-shaped work and tests.

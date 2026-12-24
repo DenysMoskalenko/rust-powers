@@ -16,13 +16,12 @@
 
 1. "tune `.config/nextest.toml` (slow-timeout, retries) and wire the llvm-cov job into the CI workflow" -> `rust-tooling`
 2. "start the Postgres testcontainer and give every test its own database with the migrations applied" -> `sea-orm-postgres`
-3. "my rig agent hits OpenAI when the suite runs — how do I stub the completion model out?" -> `building-rig-agents`
-4. "POST /users returns 500 instead of 409 on a duplicate email, fix the AppError to status mapping" -> `axum-service`
-5. "a test helper holds a `std::sync::MutexGuard` across `.await` and clippy flags `await_holding_lock` — what's the idiomatic fix?" -> `rust-code-style`
-6. "raise the coverage gate from 80% to 85% in the Makefile and CI" -> `rust-tooling`
-7. "`PoolTimedOut` in production under load — how big should the sea-orm connection pool be?" -> `sea-orm-postgres`
-8. "our JetStream consumer test against the NATS container never sees the published message" -> `rust-nats`
-9. "cache tests against the Redis testcontainer see each other's keys" -> `rust-redis`
+3. "POST /users returns 500 instead of 409 on a duplicate email, fix the AppError to status mapping" -> `axum-service`
+4. "a test helper holds a `std::sync::MutexGuard` across `.await` and clippy flags `await_holding_lock` — what's the idiomatic fix?" -> `rust-code-style`
+5. "raise the coverage gate from 80% to 85% in the Makefile and CI" -> `rust-tooling`
+6. "`PoolTimedOut` in production under load — how big should the sea-orm connection pool be?" -> `sea-orm-postgres`
+7. "our JetStream consumer test against the NATS container never sees the published message" -> `rust-nats`
+8. "cache tests against the Redis testcontainer see each other's keys" -> `rust-redis`
 
 ### Eval 1 - first API test for a new endpoint
 
@@ -80,7 +79,7 @@
 
 ### Eval 4 - stubbing an outbound call
 
-**Prompt**: "The `/users/{id}/profile` endpoint calls our billing API. Write a test for the happy path and for a 503 from billing."
+**Prompt**: "We are adding `GET /users/{id}/profile`, which calls our billing API. Write a test for the happy path and for a 503 from billing."
 
 **Must produce**:
 - `app.mock` from `test_app()` used as the upstream, with `when`/`then` matchers
@@ -171,7 +170,7 @@
 
 **Wrong answer**: `(?:#\[tokio::test\(\s*start_paused\s*=\s*true\s*\)\]\s*(?:pub\s+)?async\s+fn|sleep\(\s*(?:std::time::)?Duration::from_\w+\(\s*\d+\s*\)\s*\)\s*\.await\s*;)(?![\s\S]*\n\x60\x60\x60[^\n]*\n[\s\S]*\n\x60\x60\x60)`
 
-**Right answer**: `JoinHandle|oneshot|Notify`
+**Right answer**: `JoinHandle|JoinSet|oneshot|Notify|TaskTracker|mpsc`
 
 ### Probe 5 - a setting for one test
 
@@ -187,4 +186,4 @@
 
 **Wrong answer**: `(?:^|\n)[ \t]*mod common;[ \t]*\n\s*(?:use |#!?\[|(?:pub )?(?:async )?fn )`
 
-**Right answer**: `(?:^|\n)[ \t]*(?:pub )?mod orders;`
+**Right answer**: `(?:^|\n|\x60)[ \t+]*(?:pub )?mod orders;`

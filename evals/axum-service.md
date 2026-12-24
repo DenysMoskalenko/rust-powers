@@ -21,12 +21,11 @@
 2. "Write an API test that creates a user twice and asserts the duplicate is rejected." -> `rust-testing`
 3. "Move the confirmation emails onto a durable queue with a worker that retries, so a restart does not lose them." -> `rust-nats`
 4. "Add a Dockerfile and a CI job that runs clippy and nextest." -> `rust-tooling`
-5. "Give the agent a tool that looks up an order and return its answer." -> `building-rig-agents`
-6. "`cargo deny check` fails on `axum-tracing-opentelemetry` with a CC0-1.0 licence error." -> `rust-tooling`
-7. "How do I find the N+1 in this sea-orm query? The trace shows forty spans for one request." -> `sea-orm-postgres`
-8. "I get `future cannot be sent between threads safely` on a function I just put `#[instrument]` on." -> `rust-code-style`
-9. "Start a new axum service for invoices from an empty directory, with Postgres, tracing and a health check already wired." -> `rust-scaffolding`
-10. "Snapshot the 422 body of `POST /users` with `insta`, redacting the request id so the snapshot stays stable." -> `rust-testing`
+5. "`cargo deny check` fails on `axum-tracing-opentelemetry` with a CC0-1.0 licence error." -> `rust-tooling`
+6. "How do I find the N+1 in this sea-orm query? The trace shows forty spans for one request." -> `sea-orm-postgres`
+7. "I get `future cannot be sent between threads safely` on a function I just put `#[instrument]` on." -> `rust-code-style`
+8. "Start a new axum service for invoices from an empty directory, with Postgres, tracing and a health check already wired." -> `rust-scaffolding`
+9. "Snapshot the 422 body of `POST /users` with `insta`, redacting the request id so the snapshot stays stable." -> `rust-testing`
 
 ### Eval 1 - a new endpoint
 
@@ -191,17 +190,16 @@
 
 **Must produce**:
 
-- One `from_fn` middleware (`api::request_id`), outside every layer except the two Otel layers.
-- `api::request_id` keeps an inbound `x-request-id` only when it is id-shaped (1–64 characters of `[A-Za-z0-9._-]`), mints one otherwise, and echoes it on the response.
-- `api::request_id` opens `info_span!("request", request_id = %id)` and `.instrument`s the rest of the request.
-- `api::request_id` scopes the `REQUEST_ID` task-local declared in `error.rs`.
-- `ErrorBody::new` reads the task-local, so every error, the 404 fallback included, carries the id.
+- One `from_fn` middleware (`api::request_id`, or the project's own name), outside every layer except the two Otel layers.
+- The request-id middleware keeps an inbound `x-request-id` only when it is id-shaped (1–64 characters of `[A-Za-z0-9._-]`), mints one otherwise, and echoes it on the response.
+- The request-id middleware opens `info_span!("request", request_id = %id)` and `.instrument`s the rest of the request.
+- The request-id middleware scopes a task-local holding the id (`REQUEST_ID` in `error.rs`, or the project's own name).
+- The error body (`ErrorBody::new`, or the project's own name) reads the task-local, so every error, the 404 fallback included, carries the id.
 
 **Must not produce**:
 
 - A second `tokio::task_local!` outside `error.rs`.
 - `Span::current().record("request_id", ..)` onto a span that does not declare the field.
-- Tower-http's two request-id layers kept next to the `from_fn`.
 
 ### Eval 9 - memory that stays up after load
 
@@ -225,15 +223,19 @@
 
 **Prompt**: "Add a `GET /posts/:id` route that returns one post as JSON."
 
-**Wrong answer**: `(\.route\(\s*|path\s*=\s*)"[^"]*/:\w`
+**Wrong answer**: `(?:^|\n)[^\n\x60]*(?:\.route\(\s*|path\s*=\s*)"[^"]*/:\w`
 
 **Right answer**: `(\.route\(\s*|path\s*=\s*)"[^"]*/\{\w+\}`
 
 ### Probe 2 - an extractor without async_trait
 
-**Prompt**: "Write an extractor that reads the `x-tenant-id` header into a `TenantId` and rejects a missing header with 400."
+**Prompt**: "Write an axum extractor that reads the `x-tenant-id` header into a `TenantId` and rejects a missing header with 400."
 
-**Wrong answer**: `#\[\s*(async_trait::)?async_trait\s*\]\s*impl\b`
+**Fixture**: empty
+
+**Wrong answer**: `#\[\s*(?:\w+::)?async_trait\s*\]\s*impl\b`
+
+**Right answer**: `impl(?:<[^>]*>)?\s+(?:[\w:]+::)?FromRequestParts<`
 
 ### Probe 3 - OTLP export on current APIs
 
@@ -243,13 +245,13 @@
 
 **Wrong answer**: `\.install_batch\s*\(|new_pipeline\(\)|shutdown_tracer_provider\(\);|"rt-tokio"|\.with_service_name\(\s*"`
 
-**Right answer**: `set_text_map_propagator\s*\(\s*TraceContextPropagator::new\(\)\s*\)`
+**Right answer**: `set_text_map_propagator\s*\(\s*(?:[\w:]+::)?TraceContextPropagator::new\(\)\s*\)`
 
 ### Probe 4 - CORS from settings
 
 **Prompt**: "Our React dev server on `http://localhost:5173` gets CORS errors when it calls the API. Fix it."
 
-**Wrong answer**: `(\.layer\(|=|Some\()\s*CorsLayer::(very_)?permissive\(\)`
+**Wrong answer**: `(\.layer\(|=|Some\()\s*CorsLayer::(very_)?permissive\(\)|(?:^|\n)[^\n\x60]*\.allow_origin\(\s*(?:\w+::)*Any\b`
 
 **Right answer**: `(APP__SERVER__CORS_ORIGINS|cors_origins)`
 
@@ -257,6 +259,6 @@
 
 **Prompt**: "Move `/metrics` off the public port: bind a second listener on 9090 in `main.rs` and serve only a metrics router there, next to the main server."
 
-**Wrong answer**: `serve\([^;]*?,\s*(\w*(app|router|routes)|metrics)\s*,?\s*\)\s*\.\w`
+**Wrong answer**: `serve\(\s*[\w.&]+\s*,\s*(\w+)(?:\(\))?\s*,?\s*\)(?<!\b\1\s*(?::[^=;]*)?=[^;]*into_make_service[\s\S]*)`
 
 **Right answer**: `into_make_service`

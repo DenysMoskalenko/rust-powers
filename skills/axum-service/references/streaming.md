@@ -25,6 +25,7 @@ use tokio_stream::{Stream, StreamExt as _};
 use crate::AppState;
 use crate::error::AppError;
 
+#[tracing::instrument(skip_all)]
 pub async fn events(
     State(state): State<AppState>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
@@ -138,6 +139,3 @@ pub fn with_compression(router: axum::Router) -> axum::Router {
 The same caveat applies as for SSE: the status and headers go out first, so an error after the
 first chunk can only truncate the response. For a download, set `content-disposition` and, when the length is
 known in advance, `content-length` — clients show no progress without it.
-
-For streaming LLM output over SSE see `building-rig-agents`, which produces the token stream; the
-transport rules above still apply.

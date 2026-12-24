@@ -98,7 +98,9 @@ async fn unmatched_paths_share_one_metric_label() {
         .assert_status(StatusCode::NOT_FOUND);
     app.server.get("/health/live").await.assert_status_ok();
 
-    let metrics = app.server.get("/metrics").await.text();
+    let response = app.server.get("/metrics").await;
+    response.assert_status_ok();
+    let metrics = response.text();
 
     assert!(metrics.contains(r#"endpoint="/health/live""#), "{metrics}");
     assert!(metrics.contains(r#"endpoint="unmatched""#), "{metrics}");

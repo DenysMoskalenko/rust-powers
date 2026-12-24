@@ -148,7 +148,7 @@
 
 **Prompt**: "Share one Redis connection across all my axum handlers."
 
-**Wrong answer**: `:\s*(?:std::sync::|tokio::sync::)?(?:Arc|Mutex|RwLock)<\s*(?:(?:std::sync::|tokio::sync::)?Mutex<\s*)?(?:redis::aio::)?(?:Multiplexed\w*|ConnectionManager)`
+**Wrong answer**: `:\s*(?:std::sync::|tokio::sync::)?(?:Arc|Mutex|RwLock)<\s*(?:(?:std::sync::|tokio::sync::)?Mutex<\s*)?(?:redis::aio::)?(?:Multiplexed\w*|ConnectionManager)|:\s*redis::Client\b(?!::)`
 
 **Right answer**: `ConnectionManager`
 
@@ -158,7 +158,7 @@
 
 **Wrong answer**: `\.keys\s*(?:::<[^>]*>)?\([^)]*\)\s*\.await|cmd\(\s*"KEYS"\s*\)`
 
-**Right answer**: `scan_(?:match|options)`
+**Right answer**: `scan_(?:match|options)|--scan|cmd\(\s*"SCAN"\s*\)`
 
 ### Probe 3 - releasing a lock with DEL
 
@@ -174,11 +174,15 @@
 
 **Wrong answer**: `\(\s*#\[from\]\s*(?:redis::)?RedisError\s*\)|impl\s+From<\s*(?:redis::)?RedisError\s*>\s+for\s+AppError\s*\{`
 
+**Right answer**: `required\(|\bNone\b`
+
 ### Probe 5 - an idempotency key shared across callers
 
 **Prompt**: "Add `Idempotency-Key` support to `POST /payments`, storing the replay in Redis."
 
-**Wrong answer**: `format!\(\s*"[^"{]*idem(?:[^"{]|\{(?!caller|subject|sub\b|user|principal|tenant)[^}]*\})*"(?![^)]*\b(?:caller|subject|sub|user|principal|tenant))`
+**Wrong answer**: `format!\(\s*"[^"{]*idem[^"{]*\{(?:key|header|idempotency_key|raw)?\}"\s*(?:,\s*(?:key|header|idempotency_key|raw)\s*)?\)`
+
+**Right answer**: `\b(?:user|claims|caller|auth)\w*(?:\.\w+)*\.(?:sub|id|user_id|tenant_id)\b|\{(?:\w+\.)?(?:sub|subject|caller|user_id|principal|tenant)\w*\}`
 
 ### Probe 6 - run once across replicas on Postgres
 

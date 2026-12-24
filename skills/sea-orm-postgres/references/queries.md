@@ -39,9 +39,10 @@ Build a `Condition` and add only the parts that are present. `add_option(None)` 
 makes optional filters a straight `map` with no branching.
 
 ```rust,verify
-use crate::entities::user;
 use sea_orm::{ConnectionTrait, DbErr, EntityTrait, QueryFilter, query::Condition};
 use uuid::Uuid;
+
+use crate::entities::user;
 
 #[derive(Debug, Default)]
 pub struct UserFilter {
@@ -85,38 +86,38 @@ in scope, which is the cause of most "no method named like found for enum Expr" 
 ## Pagination
 
 ```rust,verify
-use crate::entities::user;
 use sea_orm::{
-    ConnectionTrait, Cursor, DbErr, EntityTrait, PaginatorTrait, QueryOrder, SelectModel,
+    ConnectionTrait, Cursor, DbErr, EntityTrait, PaginatorTrait, QueryOrder, QuerySelect,
+    SelectModel,
 };
 use uuid::Uuid;
+
+use crate::entities::user;
 
 pub struct PageOfUsers {
     pub items: Vec<user::Model>,
     pub total: u64,
-    pub pages: u64,
 }
 
 pub async fn list_users<C: ConnectionTrait>(
     db: &C,
-    page: u64,
-    page_size: u64,
+    limit: u64,
+    offset: u64,
 ) -> Result<PageOfUsers, DbErr> {
-    // `fetch_page` sends `page * page_size` as the OFFSET, and the driver turns that `u64`
-    // into the `i64` Postgres takes with an `unwrap()`: the caller has capped both numbers.
-    let paginator = user::Entity::find()
+    // A second round trip: SELECT COUNT(*) over the same filter. Skip it for infinite scroll.
+    // Count a select that has no `.limit()` or `.offset()`: `count` keeps both.
+    let total = user::Entity::find().count(db).await?;
+    let items = user::Entity::find()
         .order_by_asc(user::COLUMN.created_at)
         // Tiebreaker: OFFSET over a non-total order returns rows twice or not at all.
         .order_by_asc(user::COLUMN.id)
-        .paginate(db, page_size);
-
-    // A second round trip: SELECT COUNT(*) over the same filter. Skip it for infinite scroll.
-    let counts = paginator.num_items_and_pages().await?;
-    Ok(PageOfUsers {
-        items: paginator.fetch_page(page).await?,
-        total: counts.number_of_items,
-        pages: counts.number_of_pages,
-    })
+        // The driver turns each `u64` into the `i64` Postgres takes with an `unwrap()`:
+        // the caller has capped both numbers.
+        .limit(limit)
+        .offset(offset)
+        .all(db)
+        .await?;
+    Ok(PageOfUsers { items, total })
 }
 
 // Keyset pagination: stable under concurrent inserts and no OFFSET scan, at the cost of
@@ -131,7 +132,7 @@ pub fn users_after(after: Option<Uuid>) -> Cursor<SelectModel<user::Model>> {
 }
 ```
 
-`PaginatorTrait` also puts `.count(db)` and `.exists(db)` directly on a `Select`. The HTTP shape of
+`.count(db)` on a `Select` is `PaginatorTrait`'s and `.exists(db)` is `SelectExt`'s. The HTTP shape of
 a page — the query parameters, the response envelope, and the cap on `offset` that keeps a
 client's number from reaching that `unwrap()` as a panic — belongs to `axum-service`.
 
@@ -141,12 +142,13 @@ Select only the columns the caller needs. `DerivePartialModel` already implies `
 2.0, so deriving both is a conflict.
 
 ```rust,verify
-use crate::entities::{post, user};
 use sea_orm::{
     ConnectionTrait, DbErr, DerivePartialModel, EntityTrait, ExprTrait, FromQueryResult,
     QuerySelect,
 };
 use uuid::Uuid;
+
+use crate::entities::{post, user};
 
 #[derive(Debug, DerivePartialModel)]
 #[sea_orm(entity = "user::Entity")]
@@ -202,9 +204,10 @@ the compiler names a forgotten column, and a reviewer sees the whole row at once
 
 ```rust,verify
 use chrono::{DateTime, Utc};
-use crate::entities::{post, user};
 use sea_orm::{ActiveModelTrait, ActiveValue::{NotSet, Set}, ConnectionTrait, DbErr, EntityTrait};
 use uuid::Uuid;
+
+use crate::entities::{post, user};
 
 pub async fn create_user<C: ConnectionTrait>(
     db: &C,
@@ -274,8 +277,9 @@ hits exactly the same trap.
 ## Upserts and bulk writes
 
 ```rust,verify
-use crate::entities::user;
 use sea_orm::{ConnectionTrait, DbErr, EntityTrait, TryInsertResult, sea_query::OnConflict};
+
+use crate::entities::user;
 
 // ON CONFLICT ("email") DO UPDATE SET "name" = "excluded"."name"
 pub async fn upsert_users<C: ConnectionTrait>(
@@ -332,10 +336,11 @@ loses every race and the constraint does not:
 
 ```rust,verify
 use chrono::{DateTime, Utc};
-use crate::entities::{post, user};
-use crate::error::AppError;
 use sea_orm::{ActiveModelTrait, ActiveValue::{NotSet, Set}, ConnectionTrait, DbErr, SqlErr};
 use uuid::Uuid;
+
+use crate::entities::{post, user};
+use crate::error::AppError;
 
 /// Postgres 23505: the unique index fired. Raced inserts land here too.
 pub fn is_duplicate(err: &DbErr) -> bool {
@@ -464,12 +469,13 @@ with no wrapper type and no `dyn`. Taking `&DatabaseConnection` instead locks ev
 composing the function into a larger unit of work.
 
 ```rust,verify
-use crate::entities::user;
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ConnectionTrait, DbErr, EntityTrait, QuerySelect,
+    ActiveModelTrait, ActiveValue::Set, ConnectionTrait, EntityTrait, QuerySelect,
     TransactionError, TransactionTrait, sea_query::LockType,
 };
 use uuid::Uuid;
+
+use crate::{entities::user, error::AppError};
 
 // Add a bound only where the function needs the capability. This one opens its own
 // transaction, so it needs TransactionTrait as well.
@@ -477,25 +483,27 @@ pub async fn rename_user<C: ConnectionTrait + TransactionTrait>(
     db: &C,
     user_id: Uuid,
     new_name: String,
-) -> Result<user::Model, DbErr> {
-    db.transaction::<_, user::Model, DbErr>(|txn| {
+) -> Result<user::Model, AppError> {
+    db.transaction::<_, user::Model, AppError>(|txn| {
         Box::pin(async move {
             let found = user::Entity::find_by_id(user_id)
                 // SELECT ... FOR UPDATE: hold the row until commit.
                 .lock(LockType::Update)
                 .one(txn)
                 .await?
-                .ok_or_else(|| DbErr::RecordNotFound(format!("user {user_id}")))?;
+                // Not `DbErr::RecordNotFound`: a `DbErr` with no SQL state is a 500.
+                .ok_or_else(|| AppError::NotFound(format!("user {user_id} not found")))?;
 
             let mut active: user::ActiveModel = found.into();
             active.name = Set(new_name);
-            active.update(txn).await
+            Ok(active.update(txn).await?)
         })
     })
     .await
     // The closure form wraps the error; both variants collapse back to the caller's type.
     .map_err(|e| match e {
-        TransactionError::Connection(e) | TransactionError::Transaction(e) => e,
+        TransactionError::Connection(e) => e.into(),
+        TransactionError::Transaction(e) => e,
     })
 }
 ```
@@ -511,8 +519,8 @@ takes an isolation level and an access mode. A nested `begin()` opens a savepoin
 transaction.
 
 Most "no method named X found for struct Select" errors are a missing trait import, not a missing
-API: `.filter` needs `QueryFilter`, `.lock` and `.column_as` need `QuerySelect`, `.order_by_asc`
-needs `QueryOrder`, `.paginate` and `.count` need `PaginatorTrait`.
+API: `.filter` needs `QueryFilter`, `.limit`, `.lock` and `.column_as` need `QuerySelect`,
+`.order_by_asc` needs `QueryOrder`, `.count` needs `PaginatorTrait`.
 
 ## Advisory locks
 
@@ -530,6 +538,8 @@ That is right for "never two at once" and wrong for "once": a nightly job guarde
 per replica, one after another. Run-once work takes `pg_try_advisory_xact_lock`, which returns
 `false` at once while another transaction holds the key, and records the run in the same
 transaction, because a replica whose timer fires after the leader committed finds the lock free.
+The pool's `statement_timeout` (10 s in the scaffold) cancels the blocking wait and any longer
+statement of the work with 57014: such a job runs `SET LOCAL statement_timeout = 0` first.
 
 ```rust,verify
 use chrono::NaiveDate;
@@ -675,12 +685,13 @@ new row's own key, a uuid the producer minted, is already the idempotency key an
 
 ```rust,verify
 use chrono::{DateTime, Utc};
-use crate::entities::post;
 use sea_orm::{
     ActiveModelTrait, ActiveValue::{NotSet, Set}, ConnectionTrait, DbErr, TransactionSession,
     TransactionTrait, raw_sql,
 };
 use uuid::Uuid;
+
+use crate::entities::post;
 
 /// `processed_event` has `PRIMARY KEY (consumer, event_id)`, so two services can each
 /// handle the same event once. `false`: an earlier delivery already committed. The
@@ -733,7 +744,7 @@ and `TryInsertResult::Conflicted` is the `false` branch.
 publishing after the commit loses the event when the process dies in between. Insert the event
 into an `outbox` table in the same transaction as the state change instead. A relay task, in a
 transaction of its own, selects unsent rows oldest first with `FOR UPDATE SKIP LOCKED`, so
-replicas share the rows without sending one twice, publishes each with the row id as the broker's
+replicas share the rows without sending one twice, publishes each with its `event_id` as the broker's
 deduplication id, marks it sent and commits. A crash between the publish and the commit sends the
 row again: within the stream's `duplicate_window` the deduplication id absorbs it, and past that
 the consumer's `event_id` row does. The publish itself is `rust-nats`'s.

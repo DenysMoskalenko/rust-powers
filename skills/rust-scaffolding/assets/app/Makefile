@@ -49,7 +49,7 @@ test:
 	@$(cap_target)
 	@$(call drop_test_dbs,$(STALE_TEST_DB))
 	cargo nextest run --workspace --all-features
-	cargo test --doc --workspace
+	cargo test --doc --workspace --all-features
 	@$(call drop_test_dbs,datname LIKE 'test\_$(TEST_RUN)\_%')
 
 cov:

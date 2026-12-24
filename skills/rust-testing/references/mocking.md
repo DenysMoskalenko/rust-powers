@@ -16,7 +16,6 @@
 | Outbound HTTP | `httpmock::MockServer`, exposed by `test_app()` as `app.mock` |
 | The clock | the injected `Clock` trait |
 | Email, payments, SMS, an LLM | a trait with a hand-written fake, or mockall |
-| A rig agent | see `building-rig-agents` |
 
 The rule behind the table: a double is justified when the real implementation has a side effect a test cannot exercise. Postgres and HTTP both have real, cheap, local stand-ins, so neither qualifies.
 

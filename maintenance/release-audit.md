@@ -47,6 +47,9 @@ Current versions:
   `=0.8.4`) or by `rust-version`, and waits for that pin or the toolchain bump, or is under five days old
   (`published 13 hours ago`).
 - `rustup check`.
+- Models: a Claude model released since the last audit (`sources.md` has the pages) gets the probe run
+  in section 5, even when no crate moved. The runner takes Claude models only, so a new GPT model is
+  noted in the inventory without a run.
 - `gh api repos/<o>/<r>/releases/latest --jq .tag_name` for tools and actions; an action without a
   floating major tag (`astral-sh/setup-uv`) needs `matching-refs/tags/v` instead.
 - Docker Hub tags, and the `gh` stdin caveat: `sources.md` `## Lookup commands`.
@@ -129,8 +132,7 @@ the testcontainers tag, the CI service, and the skill prose that names the versi
 never one place at a time.
 
 Editing rules: no reflow, no touching the neighbouring sentence, keep every deliberately worded warning.
-`rust-code-style`, `axum-service` and `rust-redis` SKILL.md sit within 40 words of the 2000-word hard
-cap: trim before adding. Never edit `verify/`; it is regenerated.
+Most SKILL.md files sit just under the 2000-word hard cap: trim before adding. Never edit `verify/`; it is regenerated.
 
 ## 5. Verify
 
@@ -138,6 +140,10 @@ cap: trim before adding. Never edit `verify/`; it is regenerated.
 - In the scaffold, `make check && make test`; at the root, `prek run --all-files`.
 - The exercise: scaffold a throwaway service from the `rust-scaffolding` text alone in a scratch
   directory, run `make check && make test`, delete it.
+- For a model that became current since the last audit, with the approval AGENTS.md asks for: the probes
+  on it and on the current Haiku (`--model <full-model-id> --tag probe --runs 1`; at API prices $25 on
+  Opus 5.6, $11 on Sonnet 5.6, under $1 on Haiku 5.5), their summary kept in `maintenance/`. A rule that
+  makes no difference there and in the judged evals can go.
 - `grep -rn '<crate>'` and read each hit for the old number (a bare `0.15` also hits
   `mockall 0.15`): it survives only in correction tables and STACK.md history.
 - Containers: only the reusable `rust-powers-test-postgres`, `-redis`, `-nats`; `docker ps -a | wc -l`

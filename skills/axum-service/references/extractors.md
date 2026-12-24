@@ -216,7 +216,7 @@ failure, including a wrong path.
 
 ### Extending the type
 
-Add-on skills (a cache, a broker, an LLM provider) never add a variant. They map their own error
+Add-on skills (a cache, a broker) never add a variant. They map their own error
 onto what is here with one function: an unreachable or failed backend is `Unavailable(String)`
 (503, the string logged), a provider or client rate limit is `TooManyRequests { .. }` (429), a
 wiring bug is `Other(anyhow::Error)` (500), bad input is `BadRequest(String)` (400). 502 is only
@@ -256,7 +256,7 @@ use crate::error::AppError;
 #[derive(Debug, Clone, Copy)]
 pub struct Valid<T>(pub T);
 
-// Extractors are plain `async fn` in a trait; `#[async_trait]` is a 0.6-era pattern.
+// Extractors are plain `async fn` in a trait; `#[async_trait]` is a pre-0.8 pattern.
 impl<S, T> FromRequest<S> for Valid<T>
 where
     S: Send + Sync,
@@ -394,6 +394,6 @@ Add `#[axum::debug_handler]` (the `macros` feature) above the handler and the er
 Three levels, cheapest first:
 
 1. Implement `From<SomeRejection>` on `AppError` and match the variant — what `AppError` does.
-2. `axum_extra::extract::WithRejection<Json<T>, MyError>` to reuse a stock extractor with a
-   different rejection at one call site.
+2. `axum_extra::extract::WithRejection<Json<T>, MyError>` (feature `with-rejection`) to reuse a
+   stock extractor with a different rejection at one call site.
 3. A newtype extractor with `type Rejection = AppError` — what `Valid` and `ValidQuery` are.

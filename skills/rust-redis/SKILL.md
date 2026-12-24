@@ -2,7 +2,7 @@
 name: rust-redis
 description: "Use when caching or coordinating through Redis in an axum service with redis-rs — ConnectionManager setup, cache-aside and TTLs, serde values, invalidation, SCAN over KEYS, pipelines, Lua scripts, distributed locks and leases, rate limiting as an axum layer, idempotency keys, testcontainers Redis. Also for Connection refused, NOSCRIPT, WRONGTYPE, the trait bound FromRedisValue is not satisfied, multiple applicable items in scope. Not for pub/sub, queues or events (rust-nats), nor transactional exclusion with advisory locks (sea-orm-postgres)."
 metadata:
-  version: "0.6.0"
+  version: "0.7.0"
 ---
 
 # Redis with redis-rs
@@ -245,8 +245,5 @@ Most Redis material for Rust predates 1.0; these renames break it:
 
 | About to… | Rule |
 |---|---|
-| Call `KEYS` in application code | It blocks the whole server; `SCAN` with `MATCH` |
-| Release a lease with `DEL` | After a stall the key is the next holder's; Lua compare-and-delete |
-| Reach for `WATCH` on a `ConnectionManager` | Multiplexing arms and disarms it unpredictably; use a Lua script |
 | Store an idempotency record after a database effect, outside its transaction | The claim expires and the retry repeats the write; write the row in the same transaction (`sea-orm-postgres`) |
 | Call `SystemTime::now()` in the limiter | Time is the injected `Clock`; the window bucket takes `now` from it |

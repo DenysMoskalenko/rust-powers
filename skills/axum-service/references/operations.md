@@ -558,6 +558,7 @@ use tracing::Instrument as _;
 use crate::AppState;
 use crate::error::AppError;
 
+#[tracing::instrument(skip_all)]
 pub async fn resend_receipt(State(state): State<AppState>) -> Result<StatusCode, AppError> {
     state.db.ping().await?; // the work the client is waiting for happens first
 

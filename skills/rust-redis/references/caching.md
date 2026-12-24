@@ -126,7 +126,7 @@ pub fn install_crypto_provider() {
 }
 ```
 
-All of it is one connection to one primary: a standalone server, a Sentinel-managed primary, or
+All of it is one connection to one primary: a standalone server or
 the primary endpoint of a managed service. Redis Cluster is a different client,
 `redis::cluster_async::ClusterConnection` behind the `cluster-async` feature, because a
 `ConnectionManager` pointed at one cluster node is answered `MOVED` for every key that node does
@@ -452,7 +452,7 @@ handler then reads through the cache and invalidates after the write commits:
 
 ```rust
 let user = cache
-    .get_or_set(&keys::key("user", &id), Duration::from_secs(300), || async {
+    .get_or_set(&keys::key("user", &id.to_string()), Duration::from_secs(300), || async {
         users::find(&db, id).await
     })
     .await?
@@ -626,6 +626,9 @@ true for them, and `err.retry_method()` is what recognises them (`WaitAndRetry`,
 through `required`, answered with a 500. For both groups: degrade to a miss, count it, and carry
 on. Anything else - `WRONGTYPE`, `NOSCRIPT` surfacing through a raw `EVALSHA`, a `ParsingError`
 from a bad `FromRedisValue` - is a bug in the code, and `err.code()` names it.
+
+The manager reconnects only on a dropped connection. One that survives a failover keeps answering
+`READONLY` until it drops or the process restarts, so alert on it.
 
 A cache error reaching the client as a 500 is the failure mode this section exists to prevent, so
 `AppError` gets no `#[from] redis::RedisError`: with one, every `?` on a Redis call in a handler is

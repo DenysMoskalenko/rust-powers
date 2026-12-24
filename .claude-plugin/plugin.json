@@ -2,8 +2,8 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "rust-powers",
   "displayName": "Rust Powers",
-  "version": "0.13.0",
-  "description": "Reusable Rust, axum, sea-orm, PostgreSQL, testing, telemetry, tooling, project scaffolding, NATS messaging, Redis caching, and AI-agent engineering skills for Claude Code.",
+  "version": "0.14.0",
+  "description": "Reusable Rust, axum, sea-orm, PostgreSQL, testing, telemetry, tooling, project scaffolding, NATS messaging, and Redis caching engineering skills for Claude Code.",
   "author": {
     "name": "Denys Moskalenko",
     "email": "denysmoskalenko11@gmail.com",
@@ -37,9 +37,6 @@
     "redis",
     "cache",
     "rate-limiting",
-    "ai-agents",
-    "llm-agents",
-    "rig",
     "scaffolding",
     "boilerplate",
     "skills"

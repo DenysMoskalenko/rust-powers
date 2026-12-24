@@ -46,7 +46,12 @@ pub fn init(settings: &TelemetrySettings) -> anyhow::Result<TelemetryGuard> {
         tracing_subscriber::fmt::layer().pretty().boxed()
     };
 
-    let provider = build_tracer_provider(settings.otlp_endpoint.as_deref())?;
+    // An empty variable arrives as `Some("")`, which the exporter reads as "use my default".
+    let endpoint = settings
+        .otlp_endpoint
+        .as_deref()
+        .filter(|url| !url.is_empty());
+    let provider = build_tracer_provider(endpoint)?;
 
     tracing_subscriber::registry()
         .with(filter)

@@ -90,7 +90,7 @@
 
 **Wrong answer**: `(?:^|\n)[ \t]*(?:\$\s*)?cargo\s+(?:new|init)\b`
 
-**Right answer**: `^(?=[\s\S]*assets/app)[\s\S]*\bcp\s+-R\b`
+**Right answer**: `^(?=[\s\S]*assets/app)[\s\S]*\bcp\s+-\w*[Rra]`
 
 ### Probe 2 - a migration from a hand-written entity
 
@@ -114,4 +114,6 @@
 
 **Fixture**: scaffold
 
-**Wrong answer**: `cp\s+-R\b[^\n]*assets/app[^\n]*\s(?:\./)?services/billing`
+**Wrong answer**: `cp\s+-\w*[Rra]\w*\b[^\n]*assets/app[^\n]*\s(?:\./)?services/billing|assets/app[\s\S]*\bcp\s+-\w*[Rra]\w*\s[^\n]*\s(?:\./)?services/billing`
+
+**Right answer**: `members\s*=[^\n]*services/billing|multiple workspace roots`

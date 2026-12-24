@@ -25,7 +25,7 @@ FIXTURES = RUN / "fixtures"
 SCAFFOLD = "skills/rust-scaffolding/assets/app"
 
 # The add-when-needed dependency lines each add-on skill uncomments in the fixture's Cargo.toml.
-ADDON_DEPS = {"building-rig-agents": ("rig", "rmcp"), "rust-nats": ("async-nats",), "rust-redis": ("redis",)}
+ADDON_DEPS = {"rust-nats": ("async-nats",), "rust-redis": ("redis",)}
 
 TOOLS = "[Skill, Read, Glob, Grep]"
 NO_EDITS = (
@@ -145,7 +145,8 @@ def fixture_for(skill: str, declared: str | None) -> str:
 
 
 def build_fixtures() -> None:
-    ignore = shutil.ignore_patterns("target", ".DS_Store")
+    # The template's load line stays out: a case tests the skill descriptions, not a project rule.
+    ignore = shutil.ignore_patterns("target", ".DS_Store", "AGENTS.md", "CLAUDE.md")
     shutil.copytree(ROOT / SCAFFOLD, FIXTURES / "scaffold", ignore=ignore)
     for skill, crates in ADDON_DEPS.items():
         dest = FIXTURES / f"scaffold-{skill}"
@@ -190,8 +191,7 @@ def build_skill(skill: str) -> int:
         meta = labels(body)
         graders = {"fired": fired(skill)}
         graders["wrong-answer"] = f"---\ntype: regex\npattern: {yaml_str(backticked(meta['Wrong answer']))}\nmatch: not_contains\n---\n"
-        if "Right answer" in meta:
-            graders["right-answer"] = f"---\ntype: regex\npattern: {yaml_str(backticked(meta['Right answer']))}\n---\n"
+        graders["right-answer"] = f"---\ntype: regex\npattern: {yaml_str(backticked(meta['Right answer']))}\n---\n"
         write_case(skill, f"{skill}.probe-{n}", "probe", unquote(meta["Prompt"]), fixture_for(skill, meta.get("Fixture")), graders)
         count += 1
     return count

@@ -54,7 +54,7 @@ stays `Pending` and every call on it fails. The module is there because reqwest 
 `aws-lc-rs` feature; without reqwest, turn on async-nats's own.
 
 Local default `nats://localhost:4222`; the compose service (`nats:2.15-alpine`
-with `-js`) and the CI `services:` entry are in `rust-tooling`'s optional-services block.
+with `-js`) and the CI step are in `rust-tooling`'s optional-services block.
 
 `cargo deny check` fails with RUSTSEC-2026-0620 once async-nats is in the lock file: its `nkeys` 0.4
 keeps curve25519-dalek on 4.x, and only 5.1 is patched. The bug is in the AVX-512 backend, which 4.x
@@ -731,9 +731,9 @@ The Postgres side is `sea-orm-postgres`.
 
 ## Process wiring, startup retry and shutdown order
 
-`main` calls `start` after settings, telemetry and the pool, clones `messaging.bus` into
-`AppState`, runs `axum::serve(..).with_graceful_shutdown(..)` (that call, the router and the
-readiness route are `axum-service`'s), and calls `messaging.shutdown()` once it returns. `start`
+`main` calls `start` after settings, telemetry and the pool, clones the two handles of
+`messaging.bus` into `AppState`, runs `axum::serve(..).with_graceful_shutdown(..)` (that call, the
+router and the readiness route are `axum-service`'s), and calls `messaging.shutdown()` once it returns. `start`
 awaits no JetStream call: the worker declares the streams and opens the consumer, so HTTP serves
 reads while NATS is down and a publish answers 503 until the stream exists.
 
@@ -787,13 +787,12 @@ pub async fn connect(url: &str) -> Result<async_nats::Client, async_nats::Connec
         // socket comes up in the background, so the first JetStream call may
         // time out: the worker retries it.
         .retry_on_initial_connect()
-        // Reconnects are infinite by default; this is where they get logged.
+        // The client logs every event at INFO; these two need attention.
         .event_callback(|event| async move {
             match event {
-                Event::Connected => tracing::info!("nats connected"),
                 Event::Disconnected => tracing::warn!("nats disconnected"),
                 Event::SlowConsumer(sid) => tracing::warn!(sid, "nats slow consumer"),
-                other => tracing::info!(%other, "nats event"),
+                _ => {}
             }
         })
         .connect(url)
@@ -1061,7 +1060,7 @@ Only the calls whose name does not give them away; the rest reads as it is spell
 |---|---|
 | connection lifecycle callbacks | one `event_callback(\|event\| async move { .. })` |
 | retry the first connect | `.retry_on_initial_connect()` — off by default |
-| reply to a request | `client.publish(msg.reply.unwrap(), data)` — there is no `respond` |
+| reply to a request | `client.publish(reply, data)` to `msg.reply` — there is no `respond` |
 | publish with a dedup id | `js.send_publish(subj, PublishMessage::build().message_id(id)).await?.await?` |
 | size the pull batch | `consumer.stream().max_messages_per_batch(n).heartbeat(d).messages()` — bare `messages()` pulls 200, and this builder starts with the heartbeat off |
 | ack and wait for the server's confirmation, or nak with a delay | `double_ack()`, `ack_with(AckKind::Nak(Some(5s)))` |
