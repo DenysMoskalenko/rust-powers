@@ -291,9 +291,9 @@ Where it sits is fixed here, so the two skills agree:
   last resort, the `ConnectInfo` peer, only exists when `main.rs` serves with
   `app.into_make_service_with_connect_info::<SocketAddr>()` — the scaffold does. A bare
   `Router` handed to `axum::serve` has no `ConnectInfo`, so the limiter fails every anonymous
-  request with a 500 rather than quietly sharing one bucket. It is wrong for a second reason
-  that has nothing to do with the limiter: axum 0.8.9 deep-copies a bare router for every
-  connection, so `into_make_service()` is the minimum even where no peer address is needed.
+  request with a 500 rather than quietly sharing one bucket. `TestServer` has none either: in
+  `test_app()` give it `build_router(state)` wrapped in
+  `.layer(Extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0)))))`.
 
 ```rust
 // main.rs

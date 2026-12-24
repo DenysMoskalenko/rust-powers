@@ -14,20 +14,12 @@
 ## There is no autogenerate
 
 sea-orm-cli has no `--autogenerate`, no `diff` and no `--from-entity`. Code generation points one
-way only: database to entities. Migrations are hand-written, entities are generated:
+way only: database to entities. Migrations are hand-written, entities are generated, in the five
+steps of SKILL.md. What those leave out:
 
-1. `sea-orm-cli migrate generate add_org_to_users` is how a migration file is created: it
-   writes the timestamped file under `migration/src/` and registers it in `migration/src/lib.rs`
-   (the `mod` line and the `Box::new(..)` entry). It is a template — a `schema::*` import, a
-   hand-written `MigrationName` impl and `todo!()` in `up` and `down`, which rustc and the
-   `[lints]` table warn on and `-D warnings` fails — so replace the whole file in the house style
-   of the migrations below: `#[derive(DeriveMigrationName)]`, `DeriveIden`
-   enums, the `schema::` helpers. A file created by hand needs both `lib.rs` lines added by hand.
-2. Fill in `up` and `down`.
-3. `sea-orm-cli migrate up` — it reads `DATABASE_URL`, which `.env.example` sets alongside
-   `APP__DATABASE__URL`.
-4. `sea-orm-cli generate entity --entity-format dense -o src/entities --with-serde both`.
-5. Commit the migration and the regenerated entities in the same change.
+- `migrate generate` adds two lines to `migration/src/lib.rs`, the `mod` and the `Box::new(..)`
+  entry. A file created by hand needs both added by hand.
+- `migrate up` reads `DATABASE_URL`, which `.env.example` sets alongside `APP__DATABASE__URL`.
 
 The payoff is that the database is the single source of truth and entities are a build artifact, so
 the two cannot drift. The cost is that nobody writes the migration for you. Anyone reaching for an
@@ -175,7 +167,7 @@ sea-orm-migration's default that returns an error, and deletes that test.
 every table: `uuid`, `string`, `string_len`, `text`, `integer`, `big_integer`, `boolean`,
 `decimal_len`, `json`, `json_binary`, `timestamp_with_time_zone`, `date`, `float`, `double`, `blob`.
 Each has a `_null` variant for nullable columns and a `_uniq` variant that adds a unique key, plus
-`pk_auto`, `pk_uuid` and `timestamp_default_now`.
+`pk_auto`, `pk_uuid` and `timestamp_with_time_zone_default_now`.
 
 Postgres type choices worth stating: `timestamp_with_time_zone` rather than `timestamp`, so the
 entity maps to `DateTimeWithTimeZone` (a `DateTime<FixedOffset>`, `.into()` from `Utc`) instead of a naive local time; `json_binary` rather than `json`, so the

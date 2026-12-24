@@ -73,7 +73,8 @@ const COLD_START: Duration = Duration::from_secs(40);
 /// 409 name conflict; once the container exists testcontainers finds it and
 /// attaches to it instead. Any other error is real and surfaces at once.
 async fn start_reusable_postgres() -> ContainerAsync<Postgres> {
-    let started = Instant::now();
+    // From the first conflict: the first `start()` may spend minutes pulling the image.
+    let mut conflict_since: Option<Instant> = None;
     loop {
         let attempt = Postgres::default()
             // The module default is 11-alpine.
@@ -85,7 +86,10 @@ async fn start_reusable_postgres() -> ContainerAsync<Postgres> {
             .await;
         match attempt {
             Ok(container) => return container,
-            Err(err) if is_name_conflict(&err) && started.elapsed() < COLD_START => {
+            Err(err)
+                if is_name_conflict(&err)
+                    && conflict_since.get_or_insert_with(Instant::now).elapsed() < COLD_START =>
+            {
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
             Err(err) => panic!("could not start the Postgres container: {err:?}"),

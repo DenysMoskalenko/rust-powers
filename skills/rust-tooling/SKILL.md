@@ -2,7 +2,7 @@
 name: rust-tooling
 description: "Use when changing or debugging an existing Rust service's tooling — rust-toolchain.toml, cargo add, upgrading one dependency, lockfile, min-publish-age or a version too new, workspace lints table or a member clippy skips, clippy.toml, rustfmt.toml, nextest, llvm-cov, the coverage gate, cargo-deny, cargo-machete, bacon, prek or pre-commit hooks, Makefile, a Dockerfile rebuilding every dependency, docker-compose, CI recompiling, target/ size, unknown lint warnings. Not for a new repository (rust-scaffolding), one clippy finding (rust-code-style), or what coverage measures (rust-testing)."
 metadata:
-  version: "0.7.0"
+  version: "0.8.0"
 ---
 
 # Rust Tooling
@@ -15,12 +15,14 @@ Names such as `AppError`, `test_app()`, `Valid<T>` and the Makefile targets come
 ## Important
 
 - Change the config file, never the invocation: a flag typed into a terminal is not reproduced by the hook,
-  by CI, or by the next person. Every tool has one config file and one Makefile target.
+  by CI, or by the next person.
 - The Makefile, the prek hooks and CI run the same commands; a change to one is a change to all three.
 - Lint levels live in `[workspace.lints.*]` with `[lints] workspace = true` in every member; thresholds in
   `clippy.toml`; never `#![deny(...)]` in source.
-- `cargo add`, never a hand-written version; `Cargo.lock` is committed and CI passes `--locked`.
-- A dependency, a lint or a tool version changes in the config and the lock file together, in one commit.
+- `cargo add`, never a hand-written version; config and `Cargo.lock` change in one commit, and CI passes
+  `--locked`.
+- One pinned stable toolchain for everything, rustfmt included. When a request needs nightly
+  (`group_imports`), say so and give the stable way; never add or offer a nightly.
 
 ## References
 
@@ -95,9 +97,8 @@ hostile; escalation belongs at the call site, with `-D warnings`. Lint groups ne
 individual lines below them win. A member without `[lints] workspace = true`, the root package included,
 inherits nothing, and `cargo clippy --workspace` then passes it unlinted.
 
-`rustfmt.toml` carries stable options only. `imports_granularity` and `group_imports` are nightly-only: on
-stable rustfmt warns once and ignores them, leaving the repository unformatted in exactly the way that was
-configured.
+`group_imports` and `imports_granularity` are nightly-only: stable rustfmt warns once and ignores them. Group
+imports by hand; rustfmt keeps the blank lines between groups and sorts inside each.
 
 The tables verbatim are in `references/configs.md`; why a lint is on is `rust-code-style`'s.
 
@@ -159,7 +160,7 @@ tests, the coverage gate and the docs job: run `make test` and `make cov` as wel
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `warning[E0602]: unknown lint` | a typo, or a lint removed in this release | A misspelled name in `[lints]` enforces nothing and fails nothing — no flag or manifest key promotes it. After editing the table, run `cargo clippy` once and read the first lines for `unknown lint`. |
+| `warning[E0602]: unknown lint` | a typo, or a lint removed in this release | A misspelled name in `[lints]` enforces nothing, and `-D warnings` does not promote it. After editing the table, read the first lines of `cargo clippy` for `unknown lint`; `unknown_lints = { level = "deny", priority = -2 }` under `[workspace.lints.rust]` makes it an error. |
 | `lint ... has been removed` | e.g. `string_to_string`, gone in 0.1.98 | Delete the line; use the replacement named in the message. |
 | deny: `error[unlicensed]` on your own crate | `publish = false` missing, or `[licenses.private] ignore` is not `true` (init writes `false`) | Both are needed: `publish = false` in the service and `migration/` `[package]` tables, and `[licenses.private] ignore = true` in `deny.toml`. |
 | deny: `warning[license-not-encountered]` | an `allow` id no crate in the tree uses | Remove the id; the template lists only ids the stack meets. |

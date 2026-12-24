@@ -4,7 +4,7 @@ The complete and highly opinionated skillset for web development in the Rust lan
 
 This repository is a shared playbook for humans and coding agents building Rust web
 services. It makes one pick per concern - axum, sea-orm, PostgreSQL, nextest, OpenTelemetry,
-rig, NATS, Redis - and captures the conventions that go with them, so a team stops
+NATS, Redis - and captures the conventions that go with them, so a team stops
 re-deciding the same things and AI-assisted changes come out predictable.
 
 The main artifact is the [`skills/`](skills/) directory. Each skill is a focused Markdown
@@ -22,7 +22,6 @@ this repository mirrors for Python services.
 | [`rust-testing`](skills/rust-testing/SKILL.md) | `axum-test` API tests, the `test_app()` helper, `rstest` fixtures, `fake` and `bon` factories, `httpmock`, `insta` snapshots, an injected `Clock`, nextest filters, coverage gates. |
 | [`rust-tooling`](skills/rust-tooling/SKILL.md) | `rust-toolchain.toml`, the `[workspace.lints]` table, `clippy.toml`, `rustfmt.toml`, nextest and llvm-cov config, cargo-deny, cargo-machete, bacon, prek, Makefile, Docker, and CI. |
 | [`rust-scaffolding`](skills/rust-scaffolding/SKILL.md) | Generating a brand-new axum service from a buildable template: migrations, tests, lints, Docker, and CI green from the first commit. Greenfield only. |
-| [`building-rig-agents`](skills/building-rig-agents/SKILL.md) | rig agents in an axum service - agent builder, tools, structured extraction, streaming, RAG, conversation history, rmcp clients, and offline testing. |
 | [`rust-nats`](skills/rust-nats/SKILL.md) | async-nats in an axum service - core publish/subscribe/request, JetStream streams and durable pull consumers, the consumer loop, shutdown, readiness, and NATS tests. |
 | [`rust-redis`](skills/rust-redis/SKILL.md) | redis-rs in an axum service - the `ConnectionManager`, cache-aside with TTLs, distributed locks, rate limiting, idempotency storage, readiness, and Redis tests. |
 
@@ -42,7 +41,6 @@ Typical combinations:
 | Start a brand-new service from scratch | `rust-scaffolding` (then the domain skills it hands off to) |
 | Add or refactor Rust application code | `rust-code-style` |
 | Build an endpoint backed by PostgreSQL | `rust-code-style`, `axum-service`, `sea-orm-postgres`, `rust-testing` |
-| Add an AI assistant endpoint to a service | `rust-code-style`, `axum-service`, `building-rig-agents`, `rust-testing` |
 | Publish or consume messages, add a worker | `rust-nats`, `axum-service`, `rust-testing` |
 | Cache, lock, rate-limit, or make a POST idempotent | `rust-redis`, `axum-service`, `rust-testing` |
 | Wire or debug logs, traces, and metrics | `axum-service` |
@@ -80,6 +78,13 @@ claude plugin update rust-powers@rust-powers
 After installation, the skills listed above are available to Claude Code via the `Skill`
 tool.
 
+Small models such as Haiku 5.5 rarely load a skill on their own. A service from the scaffold carries
+this line in its `AGENTS.md`; add it to an older one:
+
+```text
+Before you answer a question about this Rust service or write code for it, load the rust-powers skill that covers the task.
+```
+
 ## Install As A Codex Plugin
 
 This repository is a Codex plugin marketplace. The marketplace file lives at
@@ -101,7 +106,8 @@ codex plugin marketplace add DenysMoskalenko/rust-powers
 codex plugin add rust-powers@rust-powers
 ```
 
-Start a new Codex thread after installation so the skills are loaded.
+Codex CLI hides skill descriptions by default: set `omit_skill_descriptions = false` under
+`[features]` in `~/.codex/config.toml`, then start a new thread so the skills are loaded.
 
 ## Install As A Cursor Plugin
 
@@ -126,7 +132,7 @@ Then restart Cursor or run `Developer: Reload Window`.
 
 ## Other Agents
 
-Any agent that reads Agent Skills can install the nine skills directly:
+Any agent that reads Agent Skills can install the eight skills directly:
 
 ```bash
 npx skills add DenysMoskalenko/rust-powers
@@ -168,7 +174,7 @@ maintainer follows before tagging a version; it is repository documentation, not
 
 - One pick per concern, recorded in `STACK.md`, with the rejected alternatives written down.
 - Clear ownership over duplicated rules.
-- Examples that compile, because CI compiles them on every push and pull request.
+- Tagged examples that compile, because CI compiles them on every push and pull request.
 - Skills terse enough for an agent to load and follow.
 - Supporting material in `references/` when it would bloat the main skill.
 

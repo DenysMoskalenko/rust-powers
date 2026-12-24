@@ -137,7 +137,7 @@ debug = false
 ```
 
 Profiles are read from the root manifest only; cargo ignores one in a member. The `test` profile inherits
-from `dev`, so `cargo nextest run` gets the same setting. On the scaffold's ~900-crate dependency tree,
+from `dev`, so `cargo nextest run` gets the same setting. On the scaffold's ~600-crate dependency tree,
 dependencies without debuginfo took a clean `cargo build --workspace --all-targets` from 3.1 GB to 2.1 GB and
 from 84 s to 71 s (rustc 1.98.1, 15 September 2026). Line tables instead of full debuginfo for your own crates
 then took the full dev loop from 5.4 to 4.7 GB at the same edit-rebuild time, and one test binary took it to the
@@ -216,7 +216,8 @@ invocation parse as edition 2015.
 
 Stable options only. `imports_granularity` and `group_imports` are the two people reach for most and both are
 nightly-only: on a stable toolchain rustfmt prints "unstable features are only available in nightly channel"
-and ignores them, so the repo is silently unformatted in exactly the way that was configured.
+and ignores them. No nightly toolchain, not even for formatting alone: write the groups by hand,
+and rustfmt sorts inside each one and keeps the blank lines between them.
 
 ## .config/nextest.toml
 
@@ -474,7 +475,7 @@ test:
 	@$(cap_target)
 	@$(call drop_test_dbs,$(STALE_TEST_DB))
 	cargo nextest run --workspace --all-features
-	cargo test --doc --workspace
+	cargo test --doc --workspace --all-features
 	@$(call drop_test_dbs,datname LIKE 'test\_$(TEST_RUN)\_%')
 
 cov:

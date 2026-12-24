@@ -26,7 +26,7 @@ the general test harness is `rust-testing`'s.
 
 cargo-nextest runs every test in its own process, so a `static`/`OnceLock` container is per
 *test*, not per binary. Two arrangements survive that: an external server named by
-`TEST_NATS_URL` (compose locally, a `services:` container in CI), or one container reused by name
+`TEST_NATS_URL` (compose locally, a step in CI), or one container reused by name
 with `ReuseDirective::Always`, where the first process to start it wins and every later process
 attaches. Reused containers are never cleaned up; that is the point.
 
@@ -664,7 +664,7 @@ async fn kv_put_get_update_and_watch() {
 ## Compose and CI
 
 The compose `nats` service (`nats:2.15-alpine` with `-js`, healthcheck on `:8222/healthz`) and the
-CI `services:` entry live in `rust-tooling`'s optional-services block, next to Redis. The contract
-this side needs is only that both export `TEST_NATS_URL`; the container above is the fallback for a
-machine without either. A test that runs the worker itself starts its own container, because the
+CI step live in `rust-tooling`'s optional-services block. This side needs only `TEST_NATS_URL`,
+which CI exports and you set locally; the container above is the fallback for a machine without
+either. A test that runs the worker itself starts its own container, because the
 worker's stream and consumer names are fixed.

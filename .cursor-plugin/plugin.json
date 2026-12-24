@@ -1,8 +1,8 @@
 {
   "name": "rust-powers",
   "displayName": "Rust Powers",
-  "version": "0.13.0",
-  "description": "Reusable Rust, axum, sea-orm, PostgreSQL, testing, telemetry, tooling, project scaffolding, NATS messaging, Redis caching, and AI-agent engineering skills.",
+  "version": "0.14.0",
+  "description": "Reusable Rust, axum, sea-orm, PostgreSQL, testing, telemetry, tooling, project scaffolding, NATS messaging, and Redis caching engineering skills.",
   "author": {
     "name": "Denys Moskalenko",
     "email": "denysmoskalenko11@gmail.com"
@@ -34,9 +34,6 @@
     "redis",
     "cache",
     "rate-limiting",
-    "ai-agents",
-    "llm-agents",
-    "rig",
     "scaffolding",
     "boilerplate",
     "skills"
@@ -52,7 +49,6 @@
     "opentelemetry",
     "nats",
     "redis",
-    "ai-agents",
     "scaffolding"
   ],
   "skills": "./skills/"

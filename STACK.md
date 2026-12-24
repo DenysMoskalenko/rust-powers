@@ -1,10 +1,10 @@
 # Rust web stack
 
-One pick per concern. Decided 16 December 2026.
+One pick per concern. Decided 23 December 2026.
 
 Toolchain: Rust 1.100, edition 2024, resolver 3. python-powers is the sibling project this
 repository mirrors for Python services.
-Re-validated on rustc 1.100.1 / clippy 0.1.100, 16 December 2026: `cargo update` (599 packages in the scaffold lock, 968 with every add-when-needed crate), `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings` with the `[lints]` table below active (zero warnings), and `cargo deny check` on the baseline (advisories, bans, licenses, sources all ok, with the chrono waiver below). The skeleton wires settings, `AppError`, `Valid<T>`/`ValidQuery<T>`, sea-orm + a `migration/` crate, OTLP traces with the W3C propagator and the axum OTel middleware, a traced reqwest client, Prometheus metrics and Swagger UI. Every "add when needed" crate (rig, rmcp, axum-extra, jsonwebtoken, argon2, nutype) was resolved and compiled in one graph with the baseline; the scaffold's committed `Cargo.lock` holds the baseline only, so a service resolves an add-on when it adds it. The messaging and cache crates (async-nats 0.53, redis 1.8, deadpool-redis 0.23.1) compile clippy-clean in that graph, and their snippet tests pass against Docker NATS 2.15 / Redis 8.
+Re-validated on rustc 1.100.1 / clippy 0.1.100, 16 December 2026: `cargo update` (599 packages in the scaffold lock, 648 with every add-when-needed crate), `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings` with the `[lints]` table below active (zero warnings), and `cargo deny check` on the baseline (advisories, bans, licenses, sources all ok, with the chrono waiver below). The skeleton wires settings, `AppError`, `Valid<T>`/`ValidQuery<T>`, sea-orm + a `migration/` crate, OTLP traces with the W3C propagator and the axum OTel middleware, a traced reqwest client, Prometheus metrics and Swagger UI. Every "add when needed" crate (axum-extra, jsonwebtoken, argon2, nutype) was resolved and compiled in one graph with the baseline; the scaffold's committed `Cargo.lock` holds the baseline only, so a service resolves an add-on when it adds it. The messaging and cache crates (async-nats 0.53, redis 1.8, deadpool-redis 0.23.1) compile clippy-clean in that graph, and their snippet tests pass against Docker NATS 2.15 / Redis 8.
 
 ## One Pick Per Concern
 
@@ -27,7 +27,6 @@ Re-validated on rustc 1.100.1 / clippy 0.1.100, 16 December 2026: `cargo update`
 | containers in tests | testcontainers-modules 0.15 | |
 | test data | fake (`#[derive(Dummy)]`) + bon (builders) | |
 | time in tests | `Clock` trait + `tokio::time::pause` | nothing can intercept `Utc::now()` |
-| LLM agents | rig 0.47 + rmcp 3 | add when needed |
 | messaging | async-nats 0.53 | add when needed; core `publish`/`subscribe`/`request`, JetStream `get_or_create_consumer` + `consumer.messages()`, `message.ack()` |
 | cache | redis 1.8 (`ConnectionManager`) | add when needed; one multiplexed connection, not a pool |
 | telemetry | tracing + tracing-opentelemetry + opentelemetry-otlp (traces); metrics + axum-prometheus (`/metrics`) | |
@@ -66,7 +65,7 @@ Re-validated on rustc 1.100.1 / clippy 0.1.100, 16 December 2026: `cargo update`
 - **validator 0.21** with a hand-written `Valid<T>` extractor. axum-valid is not used because it pins validator 0.20.
 - **nutype** for validated newtypes (`Email`, `NonEmptyString`) only where the type is reused.
 - **thiserror** for the `AppError` enum, **anyhow** inside services. `AppError` implements `IntoResponse` and is the only place an error status is chosen; every failure, both router fallbacks included, renders the same `ErrorBody { error, request_id?, details? }`. The eleven variants and their statuses are in the wiring section below. 5xx and 409 bodies are constants; the cause chain is logged once, in `IntoResponse`: at ERROR for a 5xx, at WARN for a 409 or another constraint rejection, so a duplicate email is visible and pages nobody.
-- `AppError` never grows a variant for an add-on (rig, NATS, Redis): each maps its own errors onto the canonical ones — unreachable or failed backend → `Unavailable(String)` (503; the string is logged, the body is constant), a provider or client rate limit → `TooManyRequests { retry_after_secs }` (429), a programming or wiring error → `Other(anyhow::Error)` (500), bad input → `BadRequest(String)` (400). No 502 except the existing `Http` variant for outbound HTTP.
+- `AppError` never grows a variant for an add-on (NATS, Redis): each maps its own errors onto the canonical ones — unreachable or failed backend → `Unavailable(String)` (503; the string is logged, the body is constant), a provider or client rate limit → `TooManyRequests { retry_after_secs }` (429), a programming or wiring error → `Other(anyhow::Error)` (500), bad input → `BadRequest(String)` (400). No 502 except the existing `Http` variant for outbound HTTP.
 - Readiness: `GET /health/ready` returns `{ "status": "ok" | "degraded" | "unavailable", "checks": { "<name>": ... } }`. A required dependency (the database) failing is 503 + `unavailable`; an optional one (cache, messaging) failing is 200 + `degraded`. Add-ons add one entry under `checks`.
 - Rate limiting is Redis-backed (see the `rust-redis` skill): a `from_fn_with_state` middleware applied per router with `route_layer`, which puts it inside every global layer: the request id and the server span exist when it runs, and the time it waits on Redis counts against the request timeout; `main.rs` serves with `into_make_service_with_connect_info::<SocketAddr>()` so the IP fallback has a `ConnectInfo`.
 - **reqwest 0.13** for outbound HTTP, features `["json", "query"]` — `query` and `form` became opt-in in 0.13, and rustls is already the default (no `rustls-tls` feature any more). Retries are first-party: `ClientBuilder::retry(reqwest::retry::for_host(h).classify_fn(..))`. `for_host` alone retries nothing: its classifier starts as "never", and installing the policy replaces the default retries of protocol NACKs, so `classify_fn` must name what is retryable (an idempotent method, on a transport error or a 502, 503 or 504) and compare the host as well: 0.13.5 checks the `for_host` scope only from the second retry (`retry.rs`, `clone_request`), so a request to any other host is retried once. A policy carries a 20 % retry budget and no backoff. reqwest-retry is not needed.
@@ -83,10 +82,10 @@ Re-validated on rustc 1.100.1 / clippy 0.1.100, 16 December 2026: `cargo update`
 ### Database
 
 - **sea-orm 2.0** on Postgres, features `sqlx-postgres`, `runtime-tokio-rustls`, `macros`, `with-chrono`, `with-uuid`, `with-rust_decimal`, `with-json`. `macros` is a default, but the dense entity format and `raw_sql!` depend on it, so list it.
-- Use it as engine + query builder, not as an ActiveRecord: `Entity::find().filter(user::COLUMN.email.eq(..)).paginate()`. Filters take the typed `user::COLUMN.field`; `.column()` and `.cursor_by()` still take the `Column` enum; `OnConflict::column()` accepts either. sea-query for anything complex (subqueries, CTEs, dynamic filters), with `use sea_orm::ExprTrait;` in scope or the `Expr` methods are not found.
+- Use it as engine + query builder, not as an ActiveRecord: `Entity::find().filter(user::COLUMN.email.eq(..))`. Filters take the typed `user::COLUMN.field`; `.column()` and `.cursor_by()` still take the `Column` enum; `OnConflict::column()` accepts either. sea-query for anything complex (subqueries, CTEs, dynamic filters), with `use sea_orm::ExprTrait;` in scope or the `Expr` methods are not found.
 - **Relations**: lead with `Entity::load().with(..)` — one query per level, a join for 1-1 and a batched `IN (…)` for 1-N, nested paths in a single call. `LoaderTrait::load_many` / `load_one` when you want plain `Model`s, `find_with_related` for a single parent (never combine it with `paginate`), `has_related` for `WHERE EXISTS` parent filters, `eq_any` for `= ANY($1)`. `HasMany`/`BelongsTo` have an `Unloaded` state, so "did I forget to load this" is a value, not an exception.
 - **Writes**: the house style is a struct literal, `ActiveModel { id: NotSet, .. }.insert(db)`. Never `.save()` a new row whose primary key is set in application code — `save()` sees a `Set` PK, issues an `UPDATE`, matches zero rows and fails with `DbErr::RecordNotUpdated`. The nested `ActiveModel::builder()` is worth it only for inserting a whole object graph atomically.
-- Pagination: `Entity::find().paginate(&db, page_size)` gives `fetch_page`, `num_pages`, `num_items`.
+- Pagination: `.limit(n).offset(k)` plus `.count(&db)`, the shape of the `limit`/`offset` contract; `paginate()` pages by number (`fetch_page(n)`).
 - Raw SQL: `raw_sql!` macro + `FromQueryResult`; a bare `Statement` goes through `execute_raw` / `query_all_raw`. `sqlx::query_as!` is possible on the same pool but needs `DATABASE_URL` at build time; avoid it.
 - Service functions take `&C where C: ConnectionTrait`, so they work with a pool and a transaction alike. `DatabaseConnection` is cheap to clone — put it in axum state, never `Arc<_>`. Map unique violations with `DbErr::sql_err()` → `SqlErr::UniqueConstraintViolation`. Set `ConnectOptions::statement_timeout`. `DbErr::ConnectionAcquire` and `DbErr::Conn` (pool exhausted, Postgres unreachable) answer 503, not 500. `offset` is capped (`MAX_OFFSET`, 10 000): the driver converts it with `i64::try_from(..).unwrap()`, so an unbounded `u64` from a query string is a panic.
 - **Migrations**: `sea-orm-cli migrate init` creates the `migration/` workspace crate. Migrations are Rust (`SeaQuery` DSL or raw SQL in `up`). Add an index for every FK column. On startup `main.rs` runs `Migrator::up` before the service pool exists, on two connections of its own with no `statement_timeout` (the service's ten seconds would cancel a backfill or an index build), inside `pg_advisory_xact_lock` held by an open transaction, so replicas that start together migrate one at a time. That transaction idles while the migrations run, so it first lifts `idle_in_transaction_session_timeout` and `transaction_timeout` for itself with `SET LOCAL`; either would end the session and release the lock. `make migrate` runs the same migrations as a separate step.
@@ -138,12 +137,6 @@ sea-orm 1.x → 2.0 — the renames that break nearly every pre-2026 snippet:
 - **Property tests**: proptest, add when needed.
 - **Allocation-regression tests**: stats_alloc 0.1 as a dev-dependency, add when needed, for the per-connection memory test in `rust-testing`. Last released March 2022, which would normally rule a crate out; it is under 300 lines over the stable `GlobalAlloc` trait, and the alternatives are worse: a hand-written counting allocator needs `unsafe`, which the lint table forbids, and tikv-jemallocator's build script needs `make`. The system allocator stays the production pick; no allocator crate is in the stack.
 
-### AI (add when needed)
-
-- **rig 0.47** — the facade crate, not `rig-core`. `rig-core` has no agent layer at all: `Agent` and `Extractor` live in `rig-agent`, which `rig` re-exports. Default features are `rig-core/default`, `reqwest`, `agent`, `derive`, `rustls`, `cli`. 0.43 rewrote the public API (`AgentBuilder::new(client.completion(model))`, `.output` on `PromptResponse`, `prompt(..).stream()`), 0.44 renamed the `PromptError` variants and made `output()` a method, 0.45 moved conversation memory onto `rig-memory` stores (`.memory(store)` plus a one-segment `.conversation(log)`) and MCP onto `McpConnection`, and 0.47 replaced the compaction types with functions; the old-to-new tables are the skill's `VERSION-DRIFT.md`. MSRV 1.97.1. Gives agents, tools, structured output, RAG, 20+ providers, OTel GenAI conventions. rig retries nothing with backoff (`.retries(n)` reruns at once), so the skill's retry wrapper is hand-written and takes its jitter from `rand`, which a service using it moves from `[dev-dependencies]` to `[dependencies]`.
-- **rmcp 3**: rig-rmcp 0.47, which rig's `rmcp` feature pulls in, needs `rmcp ^3.9`, and two rmcp majors in one graph produce two incompatible `RunningService` types that `McpConnection::new` rejects. Enable rig's `rmcp` feature to use MCP tools inside an agent; the same major serves a standalone MCP server.
-- **Durable agent sessions**: rig's `postgres` feature (`rig-postgres`, which brings `pgvector`), opened on sea-orm's own pool. Picked over a hand-written `rig::memory::AsyncStore`, whose compare-and-write each store has to get right itself. It creates three `rig_memory_*` tables outside the migrations, so `make entity` must ignore them.
-
 ### Auth (add when needed)
 
 - **axum-extra 0.12** (`typed-header`) for `TypedHeader<Authorization<Bearer>>`. A naive `"0.10"` resolves to 0.10.3, a year stale; 0.12.6 declares `axum ^0.8.9`.
@@ -155,7 +148,7 @@ sea-orm 1.x → 2.0 — the renames that break nearly every pre-2026 snippet:
 
 - **async-nats 0.53** (`nats-io/nats.rs`, the official client), default features: `jetstream`, `kv`, `object-store` and `service` (the `nats.micro` analog) are all defaults, so plain `async-nats = "0.53"` is the whole API. MSRV 1.89, pure tokio 1, rustls only (no TLS feature to enable, no openssl path). Pre-1.0 with a breaking minor every few weeks: pin the minor. Its `nkeys` 0.4 keeps curve25519-dalek on 4.x, which cargo-deny reports as RUSTSEC-2026-0620 until nats-io/nats.rs#1713 ships; the bug needs a nightly-only backend, so a service waives the id.
 - `async_nats::Client` is a cheap `Clone` over one multiplexed connection: in `AppState` by value, one per process.
-- `retry_on_initial_connect()` is **off by default**; without it the pod dies when NATS boots second. Also set `.name(..)`, `.request_timeout(Some(..))` (default 10 s) and `.event_callback(..)` to log reconnects.
+- `retry_on_initial_connect()` is **off by default**; without it the pod dies when NATS boots second. Also set `.name(..)`, `.request_timeout(Some(..))` (default 10 s) and `.event_callback(..)` to raise disconnects to WARN.
 - JetStream for anything that must not be lost, core NATS for fire-and-forget and request-reply. Durable pull consumers only. `Nats-Msg-Id` deduplication makes the publish idempotent, not the handler: pair it with a unique key in Postgres.
 - **Tests**: `TEST_NATS_URL` when set, else the testcontainers-modules `nats` module with `Nats::default().with_cmd(&NatsServerCmd::default().with_jetstream())` and `.with_tag("2.15-alpine")` — the module default is `2.10.14` with JetStream off.
 - Rejected: the legacy `nats` crate (blocking; crates.io marks it deprecated in favour of async-nats), `lapin`/RabbitMQ (a second broker to run and learn), `rdkafka` (C librdkafka in the build, heavier ops, the workload is not log-shaped).
@@ -246,8 +239,6 @@ derive_more = { version = "2", features = ["full"] }
 strum = { version = "0.28", features = ["derive"] }
 # add when needed (verified to resolve and compile together with the above; not in Cargo.lock until you add them):
 # axum-extra = { version = "0.12", features = ["typed-header"] }
-# rig = { version = "0.47", features = ["rmcp"] }   # the facade; rig-core has no agents. Add "memory" for rig::memory (stores, windows, compaction), "postgres" for its Postgres session store, "test-utils" as a dev feature
-# rmcp = { version = "3", features = ["client", "macros", "transport-streamable-http-client-reqwest"] }   # rig-rmcp needs ^3.9
 # jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }   |   argon2 = "0.6"   |   nutype = { version = "0.8", features = ["serde"] }   |   sha2 = "0.11"
 # async-nats = "0.53"   # jetstream, kv, object-store, service are defaults
 # redis = { version = "1.8", features = ["tokio-comp", "tokio-rustls-comp", "connection-manager", "script"] }
@@ -340,7 +331,7 @@ check: lint
 
 test:
 	cargo nextest run --workspace --all-features
-	cargo test --doc --workspace
+	cargo test --doc --workspace --all-features
 
 cov:
 	cargo llvm-cov nextest --workspace --all-features --no-report
@@ -544,8 +535,7 @@ pub enum AppError {
 | axum-login | one release in 16 months (0.19, November 2026) | tower-sessions |
 | tower_governor | 13+ months idle, and an in-process counter is per replica | rate limiting: Redis-backed, see `rust-redis` |
 | aide | smaller than utoipa, axum-only | utoipa |
-| swiftide, genai, rust-mcp-sdk | 10–100x smaller than rig / rmcp | rig, rmcp |
-| rig-core alone | no agent layer at all; `Agent`/`Extractor` live in rig-agent | the `rig` facade |
+| rig, rmcp, rust-mcp-sdk, anthropic, swiftide, genai | AI agents are built in Python, not in Rust | python-powers |
 | reqwest-retry | reqwest 0.13 has `ClientBuilder::retry` with a token budget | built in |
 | temp-env | only needed to mutate the process env in settings tests | `Environment::source(map)` |
 | async-std | discontinued | tokio |

@@ -16,6 +16,7 @@ deny.toml                licences, advisories, bans, sources
 bacon.toml               the background check loop
 .config/nextest.toml     test profiles (default, ci)
 .pre-commit-config.yaml  prek hooks
+AGENTS.md, CLAUDE.md     project rules for coding agents; the second imports the first
 Makefile                 task runner
 Dockerfile               cargo-chef build, non-root runtime
 docker-compose.yml       local Postgres, optional OTLP collector

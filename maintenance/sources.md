@@ -114,8 +114,6 @@ Companion to `release-audit.md`, which reads this table in its inventory and res
 
 | Item | Pinned where | Changelog / releases | API docs | Agent docs |
 |---|---|---|---|---|
-| rig (facade), rig-core, rig-agent, rig-rmcp | STACK.md `### AI`, add-when-needed comment, `building-rig-agents` pin line and references | https://github.com/0xPlaygrounds/rig/blob/main/CHANGELOG.md, https://github.com/0xPlaygrounds/rig/blob/main/crates/rig-core/CHANGELOG.md, https://github.com/0xPlaygrounds/rig/blob/main/crates/rig-agent/CHANGELOG.md, https://github.com/0xPlaygrounds/rig/blob/main/crates/rig-rmcp/CHANGELOG.md, https://github.com/0xPlaygrounds/rig/blob/main/MIGRATING.md | https://docs.rs/rig, https://rig.rs/docs | https://github.com/0xPlaygrounds/rig/blob/main/AGENTS.md |
-| rmcp | same | https://github.com/modelcontextprotocol/rust-sdk/releases | https://docs.rs/rmcp | none |
 | jsonwebtoken | STACK.md `### Auth`, `axum-service` pin line and `references/auth.md` | https://github.com/Keats/jsonwebtoken/blob/master/CHANGELOG.md | https://docs.rs/jsonwebtoken | none |
 | argon2 | same | https://github.com/RustCrypto/password-hashes/blob/master/argon2/CHANGELOG.md | https://docs.rs/argon2 | none |
 | axum-extra | same | https://github.com/tokio-rs/axum/blob/main/axum-extra/CHANGELOG.md | https://docs.rs/axum-extra | none |
@@ -124,6 +122,7 @@ Companion to `release-audit.md`, which reads this table in its inventory and res
 | redis | STACK.md `### Cache`, `rust-redis` pin line and `SKILL.md` dependency block | https://github.com/redis-rs/redis-rs/blob/main/redis/CHANGELOG.md | https://docs.rs/redis | none |
 | deadpool-redis | same | https://github.com/deadpool-rs/deadpool/blob/main/crates/deadpool-redis/CHANGELOG.md | https://docs.rs/deadpool-redis | none |
 | sha2 | add-when-needed comment, `rust-redis/references/locks-and-limits.md` | https://github.com/RustCrypto/hashes/blob/master/sha2/CHANGELOG.md | https://docs.rs/sha2 | none |
+| Claude and GPT models | nowhere; the probe run of `release-audit.md` section 5 | https://platform.claude.com/docs/en/models/overview, https://developers.openai.com/api/docs/models | none | none |
 
 ## Servers
 
@@ -138,7 +137,7 @@ Companion to `release-audit.md`, which reads this table in its inventory and res
 
 The real list comes from reading both workflow files: `.github/workflows/check.yml` uses `actions/checkout`,
 `taiki-e/install-action`, `astral-sh/setup-uv`, `actions/cache`; the scaffold's `ci.yml` uses
-`actions/checkout`, `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `taiki-e/install-action`,
+`actions/checkout`, `Swatinem/rust-cache`, `taiki-e/install-action`,
 `actions/upload-artifact`, `EmbarkStudios/cargo-deny-action`.
 
 | Item | Pinned where | Changelog / releases | API docs | Agent docs |
@@ -148,9 +147,9 @@ The real list comes from reading both workflow files: `.github/workflows/check.y
 | actions/upload-artifact | scaffold `ci.yml`, `rust-tooling/references/ci.md` | https://github.com/actions/upload-artifact/releases | same README | none |
 | astral-sh/setup-uv | `.github/workflows/check.yml`; pinned to a full `vX.Y.Z` because no floating `vX` tag exists | https://github.com/astral-sh/setup-uv/releases | same README | `AGENTS.md` (contributor-facing) |
 | taiki-e/install-action | both workflows, `rust-tooling/references/ci.md` | https://github.com/taiki-e/install-action/releases | same README | none |
-| dtolnay/rust-toolchain | scaffold `ci.yml`, `rust-tooling/references/ci.md`; referenced by branch (`stable`), not a tag | https://github.com/dtolnay/rust-toolchain/releases | same README | none |
-| Swatinem/rust-cache | same | https://github.com/Swatinem/rust-cache/releases | same README | none |
-| EmbarkStudios/cargo-deny-action | same | https://github.com/EmbarkStudios/cargo-deny-action/releases | same README | none |
+| dtolnay/rust-toolchain | `rust-tooling/references/ci.md`, prose only; referenced by branch (`stable`), not a tag | https://github.com/dtolnay/rust-toolchain/releases | same README | none |
+| Swatinem/rust-cache | scaffold `ci.yml`, `rust-tooling/references/ci.md` | https://github.com/Swatinem/rust-cache/releases | same README | none |
+| EmbarkStudios/cargo-deny-action | scaffold `ci.yml`, `rust-tooling/references/ci.md` | https://github.com/EmbarkStudios/cargo-deny-action/releases | same README | none |
 | pre-commit/pre-commit-hooks `rev:` | both `.pre-commit-config.yaml` files, STACK.md, `rust-tooling/references/configs.md` | https://github.com/pre-commit/pre-commit-hooks/blob/main/CHANGELOG.md | same README | none |
 
 ## Lookup commands

@@ -210,7 +210,7 @@ Both published ports bind to `127.0.0.1`. A bare `"5432:5432"` publishes on ever
 machine, and this database's password is `postgres`; keep the loopback address on any port added here.
 
 `name:` pins the compose project, so two services on one machine do not share a `pgdata` volume. The
-service is `postgres` and the database `app` (`rust-scaffolding` renames both when the template is copied); `docker compose up -d
+service is `postgres` and the database `app` (`rust-scaffolding` renames the project and the database); `docker compose up -d
 postgres` is the day-to-day command, then `cargo run` on the host keeps the compile loop fast.
 
 `docker compose config` renders the merged file and exits non-zero on a mistake — run it after any edit.

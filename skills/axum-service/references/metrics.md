@@ -233,7 +233,9 @@ async fn requests_are_counted_under_the_route_template() {
         .await
         .assert_status(StatusCode::NOT_FOUND);
 
-    let body = app.server.get("/metrics").await.text();
+    let metrics = app.server.get("/metrics").await;
+    metrics.assert_status_ok();
+    let body = metrics.text();
 
     assert!(
         body.contains(r#"endpoint="/users/{id}""#),

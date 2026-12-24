@@ -11,7 +11,7 @@ skill and is never quoted from inside one.
 
 ## The Skills
 
-Nine skills, each owning its domain exclusively. If a rule belongs to a sibling, link the
+Eight skills, each owning its domain exclusively. If a rule belongs to a sibling, link the
 sibling by name in one sentence instead of restating the rule.
 
 | Skill | What it is | Owner boundary |
@@ -19,14 +19,13 @@ sibling by name in one sentence instead of restating the rule.
 | `rust-code-style` | Ownership and cloning, `thiserror` vs `anyhow`, no-panic rules, newtypes, `derive_more` and `strum`, async discipline, module layout, edition 2024 idioms. | Language and architecture only; never lint configuration, framework patterns, or test layout. |
 | `axum-service` | Routes, extractors, `Valid<T>`, response DTOs, `AppError` and status mapping, utoipa and Swagger UI, settings and secrets, middleware order, health and readiness, pagination, SSE, background work, graceful shutdown, JWT auth, and all observability: `tracing` layers, OTLP export, `traceparent` propagation, Prometheus metrics. | The whole HTTP layer and its instrumentation; queries belong to `sea-orm-postgres`. |
 | `sea-orm-postgres` | Dense entities, typed column filters, pagination queries, eager loading and N+1, transactions, `sea-orm-migration`, `sea-orm-cli generate entity`, pool sizing, per-test database isolation. | Everything below the handler; never routes or DTOs. |
-| `rust-testing` | `axum-test` API tests, the `test_app()` helper, `rstest` fixtures, `fake` and `bon` factories, `httpmock`, `insta`, the injected `Clock`, nextest filters, coverage gates. | Test authoring only; the Postgres container lives in `sea-orm-postgres`, rig mocks in `building-rig-agents`. |
+| `rust-testing` | `axum-test` API tests, the `test_app()` helper, `rstest` fixtures, `fake` and `bon` factories, `httpmock`, `insta`, the injected `Clock`, nextest filters, coverage gates. | Test authoring only; the Postgres container lives in `sea-orm-postgres`. |
 | `rust-tooling` | `rust-toolchain.toml`, `cargo add` and the lockfile, the `[workspace.lints]` table, `clippy.toml`, `rustfmt.toml`, nextest and llvm-cov config, cargo-deny, cargo-machete, bacon, prek, the Makefile, Dockerfile, compose, CI. | Configuration files and their contents; fixing one clippy finding is `rust-code-style`. |
 | `rust-scaffolding` | Creating a brand-new axum service from zero, from the buildable template in `assets/app/`. | Greenfield only; changing tooling in an existing service is `rust-tooling`. It is the only place the initial file set lives. |
-| `building-rig-agents` | rig agent builder, tools, structured extraction, streaming, RAG, conversation history, rmcp clients, mapping `PromptError` onto `AppError`. | Agent internals only; the endpoint around it is `axum-service`. |
 | `rust-nats` | async-nats: core publish/subscribe/request, JetStream streams and durable pull consumers, the consumer loop, the client in `AppState`, the readiness entry, NATS tests. | Messaging only; the HTTP handler that publishes is `axum-service`, the Postgres side of an outbox is `sea-orm-postgres`. |
 | `rust-redis` | redis-rs: the `ConnectionManager`, cache-aside with TTLs, distributed locks, Redis-backed rate limiting and idempotency storage, the readiness entry, Redis tests. | Cache and coordination only; where the rate-limit layer sits in the stack is `axum-service`'s, the idempotency contract is `axum-service`'s. |
 
-Two contracts every add-on skill (rig, NATS, Redis) follows instead of restating: `AppError`
+Two contracts every add-on skill (NATS, Redis) follows instead of restating: `AppError`
 never grows a variant — an add-on maps its errors onto the existing ones (`Unavailable` 503
 for a backend that is down, `TooManyRequests` 429 for a rate limit, `Other` 500 for a wiring
 error, `BadRequest` 400 for bad input; no 502 except the existing `Http`). Readiness is
@@ -46,18 +45,19 @@ Cursor discovery.
 **Description.** Double-quoted, at most 75 words, third person, and it starts with
 `"Use when "`. Follow that with the concrete triggers: the task shapes, the error strings an
 agent will paste (`Handler is not satisfied`, `RecordNotUpdated`, `E0502`), and the crate and
-API names a reader arrives with (`LoaderTrait`, `ConnectionManager`, `AgentBuilder`). End with the
+API names a reader arrives with (`LoaderTrait`, `ConnectionManager`, `TestServer`). End with the
 negatives, aimed at the words that collide with a sibling's description (flaky, coverage,
 bootstrapping, migrations), each naming the skill that wins. The description is the entire
-triggering mechanism - it is loaded for every session while the body is not, so it earns
-more editing time than any other line in the skill.
+triggering mechanism in Claude Code and Cursor - it is loaded for every session while the body is
+not, so it earns more editing time than any other line in the skill. Codex CLI shows the model
+only the name by default.
 
 **Budgets and shape.** `SKILL.md` targets 250 lines and 1500 words; 300 lines and 2000 words
 is the hard cap that fails validation. Claude Code keeps only the first 5,000 tokens of an
-invoked skill after compaction, and a SKILL.md runs about 2.5 bytes per token, so size is
-measured in tokens as well as words. Open with a one-line version pin naming only the crates
-that skill touches, then the scope block below, then a `## Important` block of three to five
-non-negotiable bullets, then the `## References` index, so the index survives compaction.
+invoked skill after compaction, counted as characters / 4 (as of 2.1.332): 20,000 characters.
+Open with a one-line version pin naming only the crates that skill touches, then the scope block
+below, then a `## Important` block of three to five non-negotiable bullets, then the
+`## References` index, so the index survives compaction.
 Discipline skills end with a `## Red Flags — STOP` table and, where one exists, a
 prior-version correction table (sea-orm 1.x to 2.0, axum 0.7 to 0.8, edition 2021 to 2024).
 Technique skills - `rust-tooling`, `rust-scaffolding` - have neither.
@@ -72,8 +72,8 @@ verbatim after its version pin:
 skills support: an eval case where the skill makes a difference, or a recorded incident. House
 conventions the model cannot guess and API facts newer than its training usually qualify;
 general practice a current model already follows usually does not. The skills target current
-models first (Opus 5.5, Fable 5.1, GPT-6) and must keep working on older ones, so general
-advice that only older models need moves to a one-line Red Flags row rather than disappearing.
+models first and must keep working on older ones, so general advice that only older models need
+moves to a one-line Red Flags row rather than disappearing.
 Say each rule once, give its reason in one clause, and prefer what to do over what to avoid.
 
 **References.** One level deep under `references/`, plural, no size cap. A reference over
@@ -100,11 +100,12 @@ directory inside a skill.
 Prefer tagged blocks in references and short fragments in `SKILL.md`.
 
 **Ownership.** Exclusive. Cross-reference a sibling by name, never by repeating its rules.
-The one deliberate exception is `rust-tooling`, which repeats config file contents inline,
-byte-for-byte equal to the scaffold's, so it is readable without opening the scaffold.
+The deliberate exceptions are `rust-tooling`, which repeats config file contents inline,
+byte-for-byte equal to the scaffold's, and `axum-service` and `sea-orm-postgres`, whose references
+repeat parts of its `src/` and `tests/`, so all three are readable without opening the scaffold.
 
 **No repository plumbing inside skills.** A skill is read inside somebody else's project,
-where `verify/`, the repository's `scripts/`, `evals/`, `make validate`, `make snippets`, `tmp/`, and `STACK.md`
+where `verify/`, the repository's `scripts/`, `evals/`, `make validate`, `make snippets`, `tmp/evals/`, and `STACK.md`
 do not exist.
 Mentioning them is a validation error, with no exemptions. Version facts belong in the
 skill's own version-pin line, not in a pointer to `STACK.md`.
@@ -150,7 +151,7 @@ presence, `evals/<skill>.md` presence and format, no repository plumbing and no 
 skill text, equal versions in every plugin manifest, no build output inside `skills/`, and
 that the `[dependencies]`, `[dev-dependencies]`, and `[workspace.lints]` tables in
 `skills/rust-scaffolding/assets/app/Cargo.toml` still match STACK.md's `## Cargo.toml`
-block. Warnings do not fail; errors exit 1. `--strict` promotes a missing eval file to an
+block, commented crates included. Warnings do not fail; errors exit 1. `--strict` promotes a missing eval file to an
 error, `--json` emits findings as JSON, and `--base <ref>` fails when a skill changed since
 that ref without a version bump (CI passes the pull request's base branch).
 

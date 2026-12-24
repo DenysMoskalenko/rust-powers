@@ -2,7 +2,7 @@
 name: rust-nats
 description: "Use when publishing or consuming NATS messages, or when events or background work must survive a restart — event bus, pub/sub or durable work queue on async-nats: subjects, request-reply, queue groups, JetStream streams and durable pull consumers, Nats-Msg-Id deduplication, ack, nak and term, dead-letter and poison messages, KV buckets, flaky NATS tests under nextest. Also for no responders, consumer deleted, timed out, MAX_DELIVERIES. Not for Redis caching (rust-redis), nor the readiness endpoint itself (axum-service)."
 metadata:
-  version: "0.5.0"
+  version: "0.6.0"
 ---
 
 # NATS with async-nats
@@ -134,7 +134,7 @@ per process.
 Four `ConnectOptions` are not defaults and must be set: `.name("service")`,
 `.request_timeout(Some(2 s))` (the default 10 s is the whole outbound-HTTP budget and bounds every
 JetStream API call), `.retry_on_initial_connect()` (without it a NATS that boots second crash-loops
-the pod) and `.event_callback(..)` to log `Connected`, `Disconnected`, `SlowConsumer`. The client
+the pod) and `.event_callback(..)` to raise `Disconnected` and `SlowConsumer` to WARN. The client
 may start pending, so the worker, not `main`, declares the stream and retries until shutdown. Auth:
 `.token(..)`, `with_credentials_file(..)`, `with_nkey(..)`.
 
@@ -219,7 +219,7 @@ site (`.map_err(messaging_error)?`) onto the canonical variants — `AppError` i
 
 | Kind | `AppError` | Meaning |
 |---|---|---|
-| `NoResponders`, `TimedOut`, `Send`, `StreamNotFound`, `BrokenPipe`, `MaxAckPending`; JetStream `Other` with a server capacity refusal as source (`ErrorCode::STREAM_STORE_FAILED`) | `Unavailable(String)` 503 | nothing subscribed, nothing captured the subject, the stream is full, or NATS is down — the string is logged, the body is constant |
+| `NoResponders`, `TimedOut`, `Send`, `StreamNotFound`, `BrokenPipe`, `MaxAckPending`, subscribe-side `Other`; JetStream `Other` with a server capacity refusal as source (`ErrorCode::STREAM_STORE_FAILED`) | `Unavailable(String)` 503 | nothing subscribed, nothing captured the subject, the stream is full, or NATS is down — the string is logged, the body is constant |
 | `MaxPayloadExceeded`, `InvalidSubject` on publish or request; JetStream `Other` with a `SubjectError` source | `BadRequest(String)` 400 | refused client-side before sending |
 | `WrongLastSequence`, subscribe-side `InvalidSubject`, any other `Other` | `Other(anyhow::Error)` 500 | a wiring or programming error |
 
@@ -256,11 +256,7 @@ are tested without a broker.
 
 | About to… | Rule |
 |---|---|
-| Consume work that must not be lost with a push or ephemeral consumer | A durable pull consumer with explicit ack; an ordered consumer suits a rebuildable read model |
-| `ack()` before the transaction commits | A crash in between loses the message; ack after |
-| Leave `max_deliver` unset | A poison message is redelivered forever; set it, capture the advisory |
 | Reconcile a consumer with `delete_consumer` + create | Drops the cursor and every pending message; `create_consumer` updates in place |
-| Map `TimedOut` to 502 or 504 | 503 `Unavailable`; a disconnected client times out too |
 | `flush()` or `drain()` at shutdown without a timeout | `flush()` blocks while NATS is down; `tokio::time::timeout` around every shutdown wait |
 | `watch(key)` to read a flag | Yields only changes after the call; `watch_with_history` (`get` then `watch` loses a change between the two) |
 | Use Redis pub/sub for events | No persistence, acks or replay; NATS — caching stays in `rust-redis` |

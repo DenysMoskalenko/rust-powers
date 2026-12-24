@@ -63,7 +63,7 @@ ALLOWED_FENCES = {
 
 # Repository plumbing must not leak into skill bodies. No skill is exempt: a skill is read
 # inside somebody else's project, where none of these paths exist.
-REPO_PATH_PATTERNS = ["tmp/research", "tmp/evals", "verify/", "evals/", "make evals", "scripts/validate_skills", "scripts/check_snippets", "scripts/build_eval_cases", "STACK.md"]
+REPO_PATH_PATTERNS = ["tmp/research", "tmp/evals", "verify/", "evals/", "make evals", "make validate", "make snippets", "scripts/validate_skills", "scripts/check_snippets", "scripts/build_eval_cases", "STACK.md"]
 
 # Cargo.toml sections that must match STACK.md verbatim.
 PINNED_CARGO_SECTIONS = ("[dependencies]", "[dev-dependencies]", "[workspace.lints.rust]", "[workspace.lints.clippy]", "[workspace.lints.cargo]")
@@ -81,7 +81,6 @@ EVAL_NUMBERED_RE = re.compile(r"^\d+\. \S")
 EVAL_WINNER_RE = re.compile(r"-> `[a-z0-9-]+`")
 PROBE_SPLIT_RE = re.compile(r"^### Probe \d+ - .*$", re.MULTILINE)
 FIXTURE_RE = re.compile(r"^\*\*Fixture\*\*:(.*)$", re.MULTILINE)
-WRONG_ANSWER_RE = re.compile(r"^\*\*Wrong answer\*\*: `.+`\s*$", re.MULTILINE)
 FIXTURES = {"scaffold", "empty"}
 
 # The skill set does not talk about Python (settled 2026-09-14); these words are how it slips back in.
@@ -316,8 +315,9 @@ def check_eval_file(path: Path, report: Report) -> None:
     for n, section in enumerate(PROBE_SPLIT_RE.split(text)[1:], start=1):
         if "**Prompt**:" not in section:
             report.error(path, 1, f"Probe {n} is missing the '**Prompt**:' line")
-        if not WRONG_ANSWER_RE.search(section):
-            report.error(path, 1, f"Probe {n} needs a '**Wrong answer**: `<regex>`' line")
+        for label in ("Wrong answer", "Right answer"):
+            if not re.search(rf"^\*\*{label}\*\*: `.+`\s*$", section, re.MULTILINE):
+                report.error(path, 1, f"Probe {n} needs a '**{label}**: `<regex>`' line")
     for m in FIXTURE_RE.finditer(text):
         if m.group(1).strip() not in FIXTURES:
             report.error(path, text[: m.start()].count("\n") + 1, f"**Fixture** must be one of {sorted(FIXTURES)}")
@@ -427,7 +427,7 @@ def stack_cargo_block() -> tuple[list[str], int] | None:
 
 
 def pinned_sections(lines: list[str]) -> dict[str, list[str]]:
-    """Significant (non-blank, non-comment) lines of each pinned section."""
+    """Significant (non-blank, non-comment) lines of each pinned section, commented-out crates included."""
     out: dict[str, list[str]] = {}
     current: str | None = None
     for raw in lines:
@@ -437,7 +437,11 @@ def pinned_sections(lines: list[str]) -> dict[str, list[str]]:
             if current:
                 out.setdefault(current, [])
             continue
-        if current is None or not stripped or stripped.startswith("#"):
+        if current is None or not stripped:
+            continue
+        if stripped.startswith("#"):
+            if re.match(r"# [\w-]+ = ", stripped):
+                out[current].append(stripped)
             continue
         out[current].append(re.sub(r"\s*#.*$", "", stripped).strip())
     return out

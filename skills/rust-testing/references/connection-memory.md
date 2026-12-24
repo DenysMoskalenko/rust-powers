@@ -48,7 +48,7 @@ async fn state() -> AppState {
     let url = "postgres://postgres:postgres@127.0.0.1:1/unused";
     let settings = Settings::from_map(HashMap::from([
         ("APP__DATABASE__URL".to_owned(), url.to_owned()),
-        ("APP__AUTH__JWT_SECRET".to_owned(), "test-secret".to_owned()),
+        ("APP__AUTH__JWT_SECRET".to_owned(), "test-secret-of-at-least-32-bytes!".to_owned()),
     ]))
     .unwrap();
     let mut options = sea_orm::ConnectOptions::new(url);

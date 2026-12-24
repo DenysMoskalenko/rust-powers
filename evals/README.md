@@ -50,15 +50,16 @@ bold label, and `-> ` followed by a backticked skill name on every should-not-lo
 
 **Wrong answer**: `<JavaScript regex matching the mistake in code, never in a warning about it>`
 
-**Right answer**: `<optional JavaScript regex that a correct answer contains>`
+**Right answer**: `<JavaScript regex that a correct answer contains>`
 ```
 
 What the validator checks: one `### Triggering` heading; a `**Should load**` block with at
 least five `N. ` lines; a `**Should not load**` block with at least five `N. ` lines, each
 containing `` -> `skill` ``; at least three `### Eval N - <name>` headings, each followed by
 the three labelled lines `**Prompt**:`, `**Must produce**:`, `**Must not produce**:`; every
-`### Probe N - <name>` block has `**Prompt**:` and a backticked `**Wrong answer**:`; a
-`**Fixture**:` line, where present, is `scaffold` or `empty`.
+`### Probe N - <name>` block has `**Prompt**:` and backticked `**Wrong answer**:` and
+`**Right answer**:` lines (without the second, an empty reply passes); a `**Fixture**:` line,
+where present, is `scaffold` or `empty`.
 
 `**Note**:` is optional and written for maintainers. The prompt ends at the next `**` label, so a
 note placed after `**Prompt**:` never reaches the model under test: put there what a reader of the
@@ -66,9 +67,10 @@ eval needs to know and the model must not be told.
 
 `**Fixture**:` is optional. It says what the working directory holds when the case runs:
 `scaffold` (the default) is a copy of `skills/rust-scaffolding/assets/app/`, with the skill's
-add-when-needed crate uncommented in `Cargo.toml` for building-rig-agents, rust-nats and
-rust-redis; `empty` is an empty directory, the default for rust-scaffolding. The crate
-versions live in that `Cargo.toml`, so prompts do not name them.
+add-when-needed crate uncommented in `Cargo.toml` for rust-nats and rust-redis; `empty` is an
+empty directory, the default for rust-scaffolding. The copy leaves out the template's `AGENTS.md`
+and `CLAUDE.md`, so a case tests the descriptions and not that load line. The crate versions live
+in that `Cargo.toml`, so prompts do not name them.
 
 Rules:
 
@@ -84,7 +86,7 @@ Rules:
 - Should-load prompts use the words a user types, not phrases copied from the description.
   Should-not-load prompts are near misses: a request a sibling owns that shares words with
   this skill.
-- A probe tests one rule from `## Important` or a Red Flags table. Its wrong-answer regex
+- A probe tests one rule the skill states, `## Important` rules first. Its wrong-answer regex
   matches the mistake in code (`route\(\s*"[^"]*/:`), so an answer that warns against the
   mistake still passes.
 
@@ -104,11 +106,14 @@ before a release, when a new model ships, and after any description change.
 - every probe gets a regex grader, run with and without the plugin.
 
 Pass options through `EVAL_ARGS`, for example
-`make evals EVAL_ARGS="--model claude-opus-5-5 --tag rust-nats"`. Each case is tagged with its
-skill and one of `trigger`, `eval` or `probe`. Results land in `evals/.run/cases/results/`;
+`make evals EVAL_ARGS="--model <full-model-id> --tag rust-nats"`; without `--model` the result does
+not record which model ran. Each case is tagged with its skill and one of `trigger`, `eval` or
+`probe`. Results land in `evals/.run/cases/results/`;
 `python3 scripts/summarize_evals.py <result.json>...` turns `--json` output into the per-case
-summary kept in `maintenance/`. A run whose paid graders were skipped, or that failed before it was
-graded, is left out of the mean and counted in the last column; an arm with no graded run has no Δ.
+summary kept in `maintenance/`. An eval's score is the share of its Must lines met; broken Must not
+lines, which an empty reply passes, have their own count, and Δ loaded leaves out the runs where the
+skill never fired. A run whose paid graders were skipped, or that failed before it was graded, is left
+out of the mean and counted in the last column; an arm with no graded run has no Δ.
 
 A rebuild replaces everything under `evals/.run/` except the `results/` directories. `--out` takes
 an unused path or one this script made before.

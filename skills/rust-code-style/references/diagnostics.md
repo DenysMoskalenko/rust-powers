@@ -128,5 +128,5 @@ async fn refresh(state: &State, key: String) -> std::io::Result<()> {
 
 - `await_holding_lock` only catches bound guards, so a clean clippy run is not proof the rule held.
 - A bare `#![allow(..)]` with no reason trips `allow_attributes_without_reason`. Where tests may unwrap is `rust-testing`'s.
-- An unknown lint name in the `[lints]` table stays a warning even under `-D warnings`, so a typo there silently does nothing: after editing the table, read the first lines of `cargo clippy` for `unknown lint`.
+- An unknown lint name in the `[lints]` table stays a warning even under `-D warnings`, so a typo there silently does nothing; `rust-tooling` has the key that makes it an error.
 - Fixing a lint by deleting the code it complains about is usually right. Fixing it with an attribute is only right when the reason string would convince a reviewer.

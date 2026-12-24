@@ -63,6 +63,7 @@ Check the "Cancel safety" note in the tokio docs for every method you put in a `
 
 ```rust,verify
 use std::time::Duration;
+
 use tokio::time::timeout;
 
 async fn read_message() -> Vec<u8> {
@@ -104,6 +105,7 @@ Never `tokio::spawn` and drop the `JoinHandle` unless fire-and-forget is genuine
 
 ```rust,verify
 use std::time::Duration;
+
 use tokio::{sync::watch, task::JoinSet};
 
 async fn run_sweep() {
@@ -132,16 +134,23 @@ impl Workers {
         Self { shutdown, tasks }
     }
 
-    /// Signals every worker, then waits for them. Call it after the server has
-    /// drained and before the telemetry exporter is flushed.
+    /// Signals every worker, then waits for them, within a bound. Call it after the
+    /// server has drained and before the telemetry exporter is flushed.
     pub async fn shutdown(mut self) {
         self.shutdown.send_replace(true);
-        // Not `join_all`: it panics again here if a worker panicked, and the
-        // flush that follows would never run.
-        while let Some(joined) = self.tasks.join_next().await {
-            if let Err(error) = joined {
-                tracing::error!(%error, "background worker failed");
+        // Not `join_all`: it panics again here if a worker panicked.
+        let drain = async {
+            while let Some(joined) = self.tasks.join_next().await {
+                if let Err(error) = joined {
+                    tracing::error!(%error, "background worker failed");
+                }
             }
+        };
+        if tokio::time::timeout(Duration::from_secs(10), drain)
+            .await
+            .is_err()
+        {
+            tracing::error!("background workers still running");
         }
     }
 }

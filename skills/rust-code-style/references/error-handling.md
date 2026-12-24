@@ -25,8 +25,9 @@ A single flat error type with thirty variants is the same dumping ground as a `u
 
 ```rust,verify
 use chrono::{DateTime, Utc};
-use crate::error::AppError;
 use uuid::Uuid;
+
+use crate::error::AppError;
 
 /// Failures callers of the orders module can act on.
 #[derive(Debug, thiserror::Error)]
@@ -59,7 +60,7 @@ Every variant either names the concrete thing that failed, with the ids a reader
 ```rust,ignore
 // Bad: stringly typed, status decided at the call site, cause discarded.
 async fn place_order(id: Uuid) -> Result<Json<Order>, (StatusCode, String)> {
-    let order = repo.find(id).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let order = orders::find(db, id).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(order))
 }
 ```
@@ -79,8 +80,9 @@ A variant that carries context (`InsufficientStock { sku, wanted, have }`) is wo
 `context` for a static string, `with_context` for anything that allocates, because the closure only runs on the error path.
 
 ```rust,verify
-use anyhow::Context as _;
 use std::path::Path;
+
+use anyhow::Context as _;
 
 /// Context names what the program was trying to do, not what went wrong —
 /// the error already says that.
@@ -97,7 +99,7 @@ Add context once per meaningful operation boundary. Context at every `?` in a ca
 
 ```rust,ignore
 // Bad: one failure, two log lines, two severities, two places to change.
-let user = repo.find(id).await.map_err(|e| { tracing::error!("db: {e}"); e })?;
+let user = users::find(db, id).await.map_err(|e| { tracing::error!("db: {e}"); e })?;
 ```
 
 Log where the response is decided, or where the error is swallowed. Nowhere else. In this stack that means the `IntoResponse` impl logs the chain once for 5xx, and service code just propagates.

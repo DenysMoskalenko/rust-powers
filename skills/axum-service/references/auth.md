@@ -6,8 +6,8 @@
 - [Guarding a subtree](#guarding-a-subtree)
 - [Password hashing with argon2 0.6](#password-hashing-with-argon2-06)
 
-Needs three crates beyond the base set: `axum-extra = { version = "0.12", features = ["typed-header"] }`
-(0.10 is a year stale and does not declare axum 0.8), `jsonwebtoken = { version = "12", features =
+Needs three crates beyond the base set: `axum-extra = { version = "0.12", features = ["typed-header"] }`,
+`jsonwebtoken = { version = "12", features =
 ["aws_lc_rs"] }` and, for passwords, `argon2 = "0.6"`. jsonwebtoken 12 needs exactly one crypto backend:
 `aws_lc_rs` is already in the graph through rustls, while `rust_crypto` adds `rsa`, `p256`, `p384` and
 `ed25519-dalek`. With neither it compiles, then the first `encode` or `decode` panics with `Could

@@ -2,7 +2,7 @@
 name: axum-service
 description: "Use when changing an axum service — routes, extractors, response DTOs, AppError statuses, utoipa OpenAPI, settings, secrets, middleware order, health checks, pagination, SSE, background tasks, shutdown, JWT auth, tracing, JSON logs, OTLP export, traceparent propagation, Prometheus metrics. Also for Handler is not satisfied, Path segments must not start with a colon, no method named tracer, spans never reaching the collector. Not for queries (sea-orm-postgres), a new service (rust-scaffolding), flaky tests (rust-testing), Cargo.toml or CI (rust-tooling)."
 metadata:
-  version: "0.6.0"
+  version: "0.7.0"
 ---
 
 # axum service patterns
@@ -30,7 +30,7 @@ Names such as `AppError`, `test_app()`, `Valid<T>` and the Makefile targets come
 - `references/telemetry.md` — subscriber, `EnvFilter`, OTLP export, propagation, shutdown flush, missing spans. When wiring or fixing observability.
 - `references/metrics.md` — `/metrics`, custom instruments, cardinality. When adding a metric.
 
-Queries, migrations, entities: `sea-orm-postgres`. Tests: `rust-testing`. LLM endpoints: `building-rig-agents`. Rate limiting and idempotency storage: `rust-redis`.
+Queries, migrations, entities: `sea-orm-postgres`. Tests: `rust-testing`. Rate limiting and idempotency storage: `rust-redis`.
 
 ## Architecture
 
@@ -178,15 +178,7 @@ Work that outlives the response is `tokio::spawn` with the error logged inside t
 | About to… | Rule to apply |
 |---|---|
 | Return `Json(model)`, or put `#[serde(skip_serializing)]` on an entity | Architecture — a response DTO with `From<Model>`; the model ships `password_hash`, and codegen overwrites entity attributes |
-| Put `Json` or `Valid` before another extractor | Routes — the body extractor goes last, or the only error is `Handler` is not satisfied |
-| Put a second query, an if-ladder or reused logic in a handler | Architecture — one query in the handler; more is a `services/` function |
-| Add a repository trait over sea-orm | Architecture — the ORM is the abstraction |
-| Expect `#[validate(range(max = 100))]` in the schema | Request DTOs — repeat it as `#[schema(maximum = 100)]` |
-| Put an `anyhow` chain or a constraint name in a body | Errors — 5xx and 409 render a constant and log the chain |
-| Add an `AppError` variant for a cache, broker or provider error | Errors — map onto `Unavailable`, `TooManyRequests`, `Other` |
-| Add a second HTTP-span layer next to `OtelAxumLayer`, or `CorsLayer::permissive()` | Middleware — one HTTP span; origins come from settings |
 | Export OTLP without `set_text_map_propagator` | Telemetry — the default propagator is a silent no-op |
-| Put an id or a raw path in a metric label | Telemetry — labels are constants; ids go in span fields |
 | Pass `axum::serve` a bare `Router`, or let a handler own a large value | `references/operations.md` — the make-service form; `Bytes` or `Arc` in state, as handlers clone per request |
 
 Do not flag: `Arc<Settings>` in state, `.clone()` on `DatabaseConnection` or `Client` (handles), or a handler taking `State` by value.
